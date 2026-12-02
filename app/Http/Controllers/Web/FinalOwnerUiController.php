@@ -42,11 +42,13 @@ final class FinalOwnerUiController extends Controller
     {
         abort_unless($request->user()?->isOwner() ?? false, 403);
         $search = trim((string) $request->query('search', ''));
-        $rentals = $data->ownerRentals((int) $request->user()->id, $search);
+        $tab = $request->query('tab') === 'riwayat' ? 'riwayat' : 'aktif';
+        $rentals = $data->ownerRentals((int) $request->user()->id, $search, $tab);
         $tenants = User::tenants()->orderBy('name')->get(['id', 'name']);
-        // Mengizinkan pemilihan kamar untuk periode mendatang; backend memvalidasi benturan.
-        $rooms = DB::table('rooms')->orderBy('room_number')
+        // Hanya kamar Kosong yang dapat dipilih; backend tetap memvalidasi benturan jadwal.
+        $rooms = DB::table('rooms')->whereNull('deleted_at')
+            ->where('status', 'kosong')->orderBy('room_number')
             ->get(['id', 'room_number', 'status']);
-        return view('final-ui.owner.rentals', compact('rentals', 'tenants', 'rooms', 'search'));
+        return view('final-ui.owner.rentals', compact('rentals', 'tenants', 'rooms', 'search', 'tab'));
     }
 }

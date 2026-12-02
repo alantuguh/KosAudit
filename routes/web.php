@@ -14,6 +14,7 @@ use App\Http\Controllers\Web\InspectionEvidenceController;
 use App\Http\Controllers\Web\RentalController;
 use App\Http\Controllers\Web\TenantActivationController;
 use App\Http\Controllers\Web\TenantDashboardController;
+use App\Http\Controllers\Web\TenantController;
 use App\Http\Controllers\Web\TenantInvitationController;
 use App\Http\Controllers\Web\WorkspaceController;
 use Illuminate\Http\Request;
@@ -80,9 +81,29 @@ Route::middleware(['auth', 'role:owner'])->group(function () {
         ->middleware('throttle:10,1')
         ->name('penghuni.invitation.resend');
 
+    // Modul Penghuni: detail, ubah, dan arsip akun.
+    Route::get('/penghuni/{tenant}', [TenantController::class, 'show'])
+        ->whereNumber('tenant')->name('penghuni.show');
+    Route::get('/penghuni/{tenant}/edit', [TenantController::class, 'edit'])
+        ->whereNumber('tenant')->name('penghuni.edit');
+    Route::put('/penghuni/{tenant}', [TenantController::class, 'update'])
+        ->whereNumber('tenant')->name('penghuni.update');
+    Route::delete('/penghuni/{tenant}', [TenantController::class, 'destroy'])
+        ->whereNumber('tenant')->name('penghuni.destroy');
+
     // Kontrak sewa.
     Route::get('/sewa', [\App\Http\Controllers\Web\FinalOwnerUiController::class, 'rentals'])->name('sewa.index');
     Route::post('/sewa', [RentalController::class, 'store'])->name('sewa.store');
+
+    // Modul Sewa: detail, ubah, dan batal kontrak Terjadwal.
+    Route::get('/sewa/{rental}', [RentalController::class, 'show'])
+        ->whereNumber('rental')->name('sewa.show');
+    Route::get('/sewa/{rental}/edit', [RentalController::class, 'edit'])
+        ->whereNumber('rental')->name('sewa.edit');
+    Route::put('/sewa/{rental}', [RentalController::class, 'update'])
+        ->whereNumber('rental')->name('sewa.update');
+    Route::post('/sewa/{rental}/batal', [RentalController::class, 'cancel'])
+        ->whereNumber('rental')->name('sewa.cancel');
 
     // Form pratinjau lama: dipertahankan agar kompatibel dengan UI yang ada.
     Route::get('/inspeksi/form', fn () => view('inspeksi.legacy-guide'))

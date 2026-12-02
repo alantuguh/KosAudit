@@ -35,16 +35,18 @@
                 <td>{{ $tenant->email }}<p class="fi-muted">{{ $tenant->phone ?: 'Tidak tercatat' }}</p></td>
                 <td>
                     @if($contract)
-                        <strong>{{ $contract->status === 'active' ? 'Aktif' : ($contract->status === 'scheduled' ? 'Terjadwal' : 'Riwayat') }} · Kamar {{ $contract->room_number }}</strong>
+                        <strong>{{ \App\Enums\RentalStatus::tryFrom($contract->status)?->label() ?? 'Riwayat' }} · Kamar {{ $contract->room_number }}</strong>
                         <p class="fi-muted">{{ $contract->rental_code }}</p>
                     @else <span class="fi-muted">Belum ada kontrak dengan Owner ini</span> @endif
                 </td>
                 <td><span class="fi-tag {{ $tenant->activated_at ? 'fi-tag-success':'fi-tag-warn' }}">{{ $tenant->activated_at ? 'Aktif' : 'Menunggu Aktivasi' }}</span></td>
-                <td>
+                <td><div class="fi-actions">
+                    <a class="fi-link" href="{{ route('penghuni.show', $tenant) }}">Detail</a>
+                    <a class="fi-link" href="{{ route('penghuni.edit', $tenant) }}">Ubah</a>
                     @if(!$tenant->activated_at)
                         <form action="{{ route('penghuni.invitation.resend', ['tenant'=>$tenant->id]) }}" method="POST">@csrf<button type="submit" class="fi-btn">Kirim Ulang Undangan</button></form>
-                    @else <span class="fi-muted">Sudah aktivasi</span> @endif
-                </td></tr>
+                    @endif
+                </div></td></tr>
             @empty<tr><td colspan="5"><div class="fi-empty">Tidak ditemukan penghuni.</div></td></tr>@endforelse
             </tbody>
         </table></div>
