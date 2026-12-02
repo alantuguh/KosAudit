@@ -3,7 +3,6 @@
 namespace App\Http\Controllers\Web;
 
 use App\Enums\RoomStatus;
-use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\Owner\RoomController as ApiRoomController;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Auth\RegisterTenantRequest;
@@ -11,9 +10,12 @@ use App\Http\Requests\Room\StoreRoomRequest;
 use App\Models\MasterItem;
 use App\Models\Room;
 use App\Models\User;
+use App\Services\TenantInvitationService;
+use Carbon\Carbon;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 
@@ -35,17 +37,24 @@ class WorkspaceController extends Controller
             ]);
         }
 
+        // Akun yang belum diaktivasi tidak boleh login.
+        if (! Auth::user()->isActivated()) {
+            Auth::logout();
+            $request->session()->invalidate();
+            $request->session()->regenerateToken();
+
+            throw ValidationException::withMessages([
+                'email' => 'Email atau password tidak sesuai.',
+            ]);
+        }
+
         $request->session()->regenerate();
 
-        // Role dibaca dari akun di database, bukan dari input browser.
+        // Role berasal dari database, bukan input pengguna.
         $role = Auth::user()->role;
         $role = $role instanceof \BackedEnum ? $role->value : $role;
 
-        return redirect()->intended(
-            $role === 'tenant'
-                ? route('portal.dashboard')
-                : route('dashboard')
-        );
+        return redirect()->route($role === 'tenant' ? 'portal.dashboard' : 'dashboard');
     }
 
     public function logout(Request $request): RedirectResponse
@@ -81,7 +90,7 @@ class WorkspaceController extends Controller
             ->with('masterItems')
             ->orderBy('room_number')
             ->get()
-            ->map(fn(Room $room) => [
+            ->map(fn (Room $room) => [
                 $room->room_number,
                 (int) substr($room->room_number, 0, 1),
                 $room->description ?: 'Kamar Kos',
@@ -124,6 +133,82 @@ class WorkspaceController extends Controller
             ->where('room_number', $number)
             ->firstOrFail();
 
+        // Ambil SEMUA inspeksi final, termasuk kontrak yang sudah selesai.
+        // Riwayat dibatasi pada rental milik Owner yang login.
+        $riwayatInspeksi = DB::table('inspections as i')
+            ->join('rentals as r', 'r.id', '=', 'i.rental_id')
+            ->leftJoin('users as tenant', 'tenant.id', '=', 'r.tenant_id')
+            ->where('r.room_id', $room->id)
+            ->where('r.owner_id', Auth::id())
+            ->where('i.status', 'completed')
+            ->select(
+                'i.id',
+                'i.rental_id',
+                'i.type',
+                'i.completed_at',
+                'r.rental_code',
+                'tenant.name as tenant_name'
+            )
+            ->selectSub(
+                DB::table('inspection_items as ii')
+                    ->selectRaw('COUNT(*)')
+                    ->whereColumn('ii.inspection_id', 'i.id'),
+                'item_count'
+            )
+            ->orderByDesc('i.completed_at')
+            ->orderByDesc('i.id')
+            ->get()
+            ->map(static function ($inspection): array {
+                $jenis = match ($inspection->type) {
+                    'check_in' => 'Check-in',
+                    'check_out' => 'Check-out',
+                    default => ucfirst(str_replace('_', ' ', (string) $inspection->type)),
+                };
+
+                return [
+                    'id' => (int) $inspection->id,
+                    'rental_id' => (int) $inspection->rental_id,
+                    'kode' => 'Inspeksi #' . $inspection->id,
+                    'kode_kontrak' => (string) $inspection->rental_code,
+                    'penghuni' => ($inspection->tenant_name ?? 'Penghuni')
+                        . ' · ' . $inspection->rental_code,
+                    'tanggal' => $inspection->completed_at
+                        ? Carbon::parse($inspection->completed_at)
+                            ->locale('id')->translatedFormat('d M Y H:i')
+                        : 'Tanggal belum tersedia',
+                    'jenis' => $jenis,
+                    'status' => 'Final',
+                    'ringkasan' => (int) $inspection->item_count . ' item diperiksa · Final',
+                ];
+            })
+            ->all();
+
+        // Kamar yang kontraknya sudah selesai tidak memiliki penghuni aktif.
+        $activeRental = DB::table('rentals as r')
+            ->join('users as tenant', 'tenant.id', '=', 'r.tenant_id')
+            ->where('r.room_id', $room->id)
+            ->where('r.owner_id', Auth::id())
+            ->where('r.status', 'active')
+            ->select(
+                'r.start_date',
+                'r.end_date',
+                'r.deposit_amount',
+                'tenant.name as tenant_name'
+            )
+            ->orderByDesc('r.id')
+            ->first();
+
+        $periode = 'Tidak ada kontrak aktif';
+        if ($activeRental) {
+            $mulai = Carbon::parse($activeRental->start_date)
+                ->locale('id')->translatedFormat('d M Y');
+            $selesai = $activeRental->end_date
+                ? Carbon::parse($activeRental->end_date)
+                    ->locale('id')->translatedFormat('d M Y')
+                : 'Belum ditentukan';
+            $periode = $mulai . ' – ' . $selesai;
+        }
+
         $kamar = [
             'nomor' => $room->room_number,
             'lantai' => substr($room->room_number, 0, 1),
@@ -135,12 +220,15 @@ class WorkspaceController extends Controller
                 RoomStatus::Occupied => 'Terisi',
                 RoomStatus::NeedsRepair => 'Butuh Perbaikan',
             },
-            'penghuni' => 'Belum ada penghuni aktif',
-            'periode' => 'Belum ada kontrak sewa',
-            'deposit' => 'Belum ada data deposit',
+            'penghuni' => $activeRental
+                ? $activeRental->tenant_name
+                : 'Tidak ada penghuni aktif',
+            'periode' => $periode,
+            'deposit' => $activeRental
+                ? 'Rp ' . number_format((int) $activeRental->deposit_amount, 0, ',', '.')
+                : 'Tidak ada deposit kontrak aktif',
             'fasilitas' => $room->masterItems->pluck('name')->all(),
         ];
-        $riwayatInspeksi = [];
 
         return view('kamar.show', compact('kamar', 'riwayatInspeksi'));
     }
@@ -150,7 +238,7 @@ class WorkspaceController extends Controller
         $penghuniList = User::tenants()
             ->orderBy('name')
             ->get()
-            ->map(fn(User $tenant) => [
+            ->map(fn (User $tenant) => [
                 'id' => $tenant->id,
                 'nama' => $tenant->name,
                 'email' => $tenant->email,
@@ -158,25 +246,32 @@ class WorkspaceController extends Controller
                 'telepon' => $tenant->phone ?: 'Belum dicatat',
                 'rekening' => 'Belum dicatat',
                 'status' => 'Belum ada kontrak sewa',
+                'activated' => $tenant->isActivated(),
             ]);
 
         return view('penghuni.index', compact('penghuniList'));
     }
 
-    public function storeTenant(RegisterTenantRequest $request): RedirectResponse
-    {
-        app(AuthController::class)->register($request);
+    public function storeTenant(
+        RegisterTenantRequest $request,
+        TenantInvitationService $service
+    ): RedirectResponse {
+        $tenant = $service->inviteNewTenant($request->user(), $request->validated());
 
         return redirect()->route('penghuni.index')
-            ->with('success', 'Akun penghuni ' . $request->validated('name') . ' berhasil dibuat.');
+            ->with('success', 'Akun ' . $tenant->name
+                . ' berhasil dibuat. Undangan aktivasi telah diproses.');
     }
 
-    private function roomTypeLabel(string $type): string
+    /** Mengubah nilai tipe kamar menjadi label tampilan. */
+    private function roomTypeLabel(string|\BackedEnum|null $type): string
     {
-        return match ($type) {
-            'AC + KM Dalam' => 'Deluxe',
-            'AC' => 'AC',
-            default => $type,
+        $value = $type instanceof \BackedEnum ? $type->value : $type;
+
+        return match (strtolower((string) $value)) {
+            'ac' => 'AC',
+            'non_ac', 'non-ac' => 'Non-AC',
+            default => \Illuminate\Support\Str::headline((string) $value),
         };
     }
 }

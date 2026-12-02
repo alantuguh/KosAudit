@@ -1,24 +1,57 @@
+
 @extends('layouts.glass')
 
 @section('title', 'Kamar ' . $kamar['nomor'])
 
 @section('content')
+@php
+    $latestCheckout = collect($riwayatInspeksi)
+        ->first(fn ($log) => $log['jenis'] === 'Check-out');
+
+    $comparisonUrl = $latestCheckout
+        ? route('inspeksi.komparasi.show', [
+            'rental' => $latestCheckout['rental_id']
+        ])
+        : route('inspeksi.komparasi');
+@endphp
+
 <x-glass-page-header
     :title="'Kamar ' . $kamar['nomor']"
-    :description="'Lantai ' . $kamar['lantai'] . ' • Tipe ' . $kamar['tipe'] . ' • ' . $kamar['ukuran']">
+    :description="'Lantai ' . $kamar['lantai']
+        . ' • Tipe ' . $kamar['tipe']
+        . ' • ' . $kamar['ukuran']">
+
     <x-slot:breadcrumb>
-        <a href="{{ route('kamar.index') }}">Data Kamar</a>
-        <span class="material-symbols-outlined" aria-hidden="true">chevron_right</span>
-        <span aria-current="page">Kamar {{ $kamar['nomor'] }}</span>
+        <a href="{{ route('kamar.index') }}">
+            Data Kamar
+        </a>
+        <span
+            class="material-symbols-outlined"
+            aria-hidden="true">chevron_right</span>
+        <span aria-current="page">
+            Kamar {{ $kamar['nomor'] }}
+        </span>
     </x-slot:breadcrumb>
 
     <x-slot:actions>
-        <x-glass-button :href="route('inspeksi.komparasi')" variant="secondary" :block="false">
-            Komparasi Terakhir
+        <x-glass-button
+            :href="$comparisonUrl"
+            variant="secondary"
+            :block="false">
+            {{ $latestCheckout
+                ? 'Komparasi Terakhir'
+                : 'Daftar Komparasi' }}
         </x-glass-button>
 
-        <x-glass-button :href="route('inspeksi.create', ['kamar' => $kamar['nomor']])" variant="primary" :block="false">
-            <span class="material-symbols-outlined" aria-hidden="true">add</span>
+        <x-glass-button
+            :href="route('inspeksi.create', [
+                'kamar' => $kamar['nomor']
+            ])"
+            variant="primary"
+            :block="false">
+            <span
+                class="material-symbols-outlined"
+                aria-hidden="true">add</span>
             Buat Inspeksi
         </x-glass-button>
     </x-slot:actions>
@@ -28,11 +61,15 @@
 
     {{-- Ringkasan unit --}}
     <div class="flex flex-col gap-6">
+
         <x-glass-card level="subtle" class="space-y-5 p-6">
             <div class="flex items-start justify-between gap-3">
                 <div class="space-y-1">
                     <p class="ui-eyebrow">Tarif Sewa</p>
-                    <p class="ui-amount">{{ $kamar['harga'] }}<span class="ui-stat-unit">/ bulan</span></p>
+                    <p class="ui-amount">
+                        {{ $kamar['harga'] }}
+                        <span class="ui-stat-unit">/ bulan</span>
+                    </p>
                 </div>
 
                 <x-glass-badge :status="$kamar['status']" />
@@ -41,97 +78,180 @@
             <div class="ui-glass-divider"></div>
 
             <div class="space-y-3">
-                <h2 class="ui-heading-md">Penghuni &amp; Deposit</h2>
+                <h2 class="ui-heading-md">
+                    Penghuni &amp; Deposit
+                </h2>
 
                 <dl class="ui-dl">
                     <div>
-                        <dt>Penghuni</dt>
+                        <dt>Penghuni aktif</dt>
                         <dd>{{ $kamar['penghuni'] }}</dd>
                     </div>
                     <div>
-                        <dt>Periode kontrak</dt>
-                        <dd class="ui-num">{{ $kamar['periode'] }}</dd>
+                        <dt>Periode kontrak aktif</dt>
+                        <dd class="ui-num">
+                            {{ $kamar['periode'] }}
+                        </dd>
                     </div>
                     <div>
-                        <dt>Deposit ditahan</dt>
-                        <dd class="ui-num">{{ $kamar['deposit'] }}</dd>
+                        <dt>Deposit kontrak aktif</dt>
+                        <dd class="ui-num">
+                            {{ $kamar['deposit'] }}
+                        </dd>
                     </div>
                 </dl>
             </div>
 
-            <a href="{{ route('deposit.perhitungan') }}" class="ui-link inline-flex items-center gap-1 text-sm">
+            <a
+                href="{{ route('deposit.perhitungan') }}"
+                class="ui-link inline-flex items-center gap-1 text-sm">
                 Buka kalkulasi deposit
-                <span class="material-symbols-outlined text-[16px]" aria-hidden="true">arrow_forward</span>
+                <span
+                    class="material-symbols-outlined text-[16px]"
+                    aria-hidden="true">arrow_forward</span>
             </a>
         </x-glass-card>
 
+        {{-- Item kondisi --}}
         <x-glass-card level="subtle" class="space-y-4 p-6">
             <div class="flex items-center justify-between gap-3">
                 <h2 class="ui-heading-md">Item Kondisi</h2>
-                <x-glass-badge tone="neutral">{{ count($kamar['fasilitas']) }} item</x-glass-badge>
+
+                <x-glass-badge tone="neutral">
+                    {{ count($kamar['fasilitas']) }} item
+                </x-glass-badge>
             </div>
 
             @if ($kamar['fasilitas'])
-            <ul class="flex flex-wrap gap-2" aria-label="Daftar item kondisi">
-                @foreach ($kamar['fasilitas'] as $item)
-                <li><x-glass-badge tone="brand">{{ $item }}</x-glass-badge></li>
-                @endforeach
-            </ul>
-            <p class="ui-caption">Menjadi daftar periksa saat inspeksi check-in dan check-out.</p>
+                <ul
+                    class="flex flex-wrap gap-2"
+                    aria-label="Daftar item kondisi">
+                    @foreach ($kamar['fasilitas'] as $item)
+                        <li>
+                            <x-glass-badge tone="brand">
+                                {{ $item }}
+                            </x-glass-badge>
+                        </li>
+                    @endforeach
+                </ul>
+
+                <p class="ui-caption">
+                    Menjadi daftar periksa saat inspeksi
+                    Check-in dan Check-out.
+                </p>
             @else
-            <p class="ui-body-sm">Belum ada item kondisi. Tambahkan item agar kamar dapat diinspeksi.</p>
+                <p class="ui-body-sm">
+                    Belum ada item kondisi yang terdaftar.
+                </p>
             @endif
         </x-glass-card>
     </div>
 
     {{-- Riwayat inspeksi --}}
     <div class="min-w-0 xl:col-span-2">
+
         @if (count($riwayatInspeksi))
-        <x-glass-table
-            id="riwayat-kamar-table"
-            title="Riwayat Inspeksi"
-            :stack="true"
-            :per-page="6"
-            :per-page-options="[6]"
-            search-placeholder="Cari riwayat..."
-            info-label="inspeksi">
-            <x-slot:head>
-                <tr>
-                    <th scope="col">Inspeksi</th>
-                    <th scope="col">Tanggal</th>
-                    <th scope="col">Jenis</th>
-                    <th scope="col">Ringkasan</th>
-                    <th scope="col" class="ui-cell-end"><span class="sr-only">Aksi</span></th>
-                </tr>
-            </x-slot:head>
+            <x-glass-table
+                id="riwayat-kamar-table"
+                title="Riwayat Inspeksi"
+                :stack="true"
+                :per-page="6"
+                :per-page-options="[6]"
+                search-placeholder="Cari riwayat..."
+                info-label="inspeksi">
 
-            @foreach ($riwayatInspeksi as $log)
-            <tr>
-                <td>
-                    <p class="ui-num font-semibold">{{ $log['kode'] }}</p>
-                    <p class="ui-caption">{{ $log['penghuni'] }}</p>
-                </td>
-                <td data-label="Tanggal" class="ui-num">{{ $log['tanggal'] }}</td>
-                <td data-label="Jenis"><x-glass-badge :status="$log['jenis']" /></td>
-                <td data-label="Ringkasan">{{ $log['ringkasan'] }}</td>
-                <td class="ui-cell-end">
-                    <x-glass-button :href="route('inspeksi.komparasi')" variant="secondary" size="sm" :block="false">Detail</x-glass-button>
-                </td>
-            </tr>
-            @endforeach
-        </x-glass-table>
+                <x-slot:head>
+                    <tr>
+                        <th scope="col">Inspeksi</th>
+                        <th scope="col">Tanggal Final</th>
+                        <th scope="col">Jenis</th>
+                        <th scope="col">Ringkasan</th>
+                        <th scope="col" class="ui-cell-end">
+                            <span class="sr-only">Aksi</span>
+                        </th>
+                    </tr>
+                </x-slot:head>
+
+                @foreach ($riwayatInspeksi as $log)
+                    <tr>
+                        <td data-label="Inspeksi">
+                            <p class="ui-num font-semibold">
+                                {{ $log['kode'] }}
+                            </p>
+                            <p class="ui-caption">
+                                {{ $log['penghuni'] }}
+                            </p>
+                        </td>
+
+                        <td data-label="Tanggal Final" class="ui-num">
+                            {{ $log['tanggal'] }}
+                        </td>
+
+                        <td data-label="Jenis">
+                            <x-glass-badge tone="brand">
+                                {{ $log['jenis'] }}
+                            </x-glass-badge>
+                        </td>
+
+                        <td data-label="Ringkasan">
+                            {{ $log['ringkasan'] }}
+                        </td>
+
+                        <td data-label="Aksi" class="ui-cell-end">
+                            @if ($log['jenis'] === 'Check-out')
+                                <x-glass-button
+                                    :href="route(
+                                        'inspeksi.komparasi.show',
+                                        ['rental' => $log['rental_id']]
+                                    )"
+                                    variant="secondary"
+                                    size="sm"
+                                    :block="false">
+                                    Lihat Komparasi
+                                </x-glass-button>
+                            @else
+                                <span class="ui-caption">
+                                    Check-in final
+                                </span>
+                            @endif
+                        </td>
+                    </tr>
+                @endforeach
+
+            </x-glass-table>
+
+            <div class="mt-3">
+                <p class="ui-caption">
+                    Riwayat memuat inspeksi final dari
+                    kontrak yang terhubung dengan kamar ini,
+                    termasuk kontrak yang sudah selesai.
+                </p>
+            </div>
+
         @else
-        <x-glass-empty-state icon="history" title="Belum ada riwayat inspeksi">
-            Inspeksi check-in dan check-out untuk Kamar {{ $kamar['nomor'] }} akan tercatat di sini beserta ringkasan kondisinya.
+            <x-glass-empty-state
+                icon="history"
+                title="Belum ada riwayat inspeksi">
 
-            <x-slot:actions>
-                <x-glass-button :href="route('inspeksi.create', ['kamar' => $kamar['nomor']])" variant="primary" :block="false">
-                    <span class="material-symbols-outlined" aria-hidden="true">add</span>
-                    Buat Inspeksi Pertama
-                </x-glass-button>
-            </x-slot:actions>
-        </x-glass-empty-state>
+                Belum ditemukan inspeksi final untuk
+                Kamar {{ $kamar['nomor'] }}.
+
+                <x-slot:actions>
+                    <x-glass-button
+                        :href="route('inspeksi.create', [
+                            'kamar' => $kamar['nomor']
+                        ])"
+                        variant="primary"
+                        :block="false">
+                        <span
+                            class="material-symbols-outlined"
+                            aria-hidden="true">add</span>
+                        Buat Inspeksi
+                    </x-glass-button>
+                </x-slot:actions>
+            </x-glass-empty-state>
         @endif
+
     </div>
 </div>
 @endsection
