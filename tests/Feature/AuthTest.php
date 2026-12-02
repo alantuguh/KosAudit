@@ -3,39 +3,94 @@
 namespace Tests\Feature;
 
 use App\Enums\UserRole;
+use App\Mail\TenantActivationMail;
 use App\Models\User;
-use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Str;
 use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
 class AuthTest extends TestCase
 {
-    use RefreshDatabase;
+    use DatabaseTransactions;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->assertSame(
+            'mysql',
+            DB::connection()->getDriverName()
+        );
+
+        $this->assertSame(
+            'kosaudit_test',
+            DB::connection()->getDatabaseName(),
+            'Pengujian harus menggunakan kosaudit_test.'
+        );
+
+        $this->assertSame(
+            'kosaudit_test',
+            DB::selectOne('SELECT DATABASE() AS name')->name
+        );
+
+        Mail::fake();
+    }
+
+    // --------------------------------------------------
+    // FIXTURE AKUN
+    // --------------------------------------------------
 
     private function owner(): User
     {
-        return User::factory()->create(['role' => UserRole::Owner]);
+        return User::factory()->create([
+            'role' => UserRole::Owner,
+            'activated_at' => now(),
+            'password' => 'password',
+        ]);
     }
 
     private function tenant(): User
     {
-        return User::factory()->create(['role' => UserRole::Tenant]);
+        return User::factory()->create([
+            'role' => UserRole::Tenant,
+            'activated_at' => now(),
+            'password' => 'password',
+        ]);
     }
 
-    // ------------------------------------------------------------------
-    // Login
-    // ------------------------------------------------------------------
+    private function uniqueEmail(string $prefix): string
+    {
+        return $prefix . '-'
+            . Str::lower(Str::random(16))
+            . '@example.test';
+    }
+
+    // --------------------------------------------------
+    // LOGIN
+    // --------------------------------------------------
 
     public function test_user_can_login_with_valid_credentials(): void
     {
-        $owner = $this->owner(); // password bawaan factory: "password"
+        $owner = $this->owner();
 
         $this->postJson('/api/auth/login', [
             'email' => $owner->email,
             'password' => 'password',
         ])
             ->assertOk()
-            ->assertJsonStructure(['message', 'token', 'token_type', 'user' => ['id', 'email', 'role']])
+            ->assertJsonStructure([
+                'message',
+                'token',
+                'token_type',
+                'user' => [
+                    'id',
+                    'email',
+                    'role',
+                ],
+            ])
             ->assertJsonPath('user.role', 'owner');
     }
 
@@ -58,21 +113,26 @@ class AuthTest extends TestCase
         $this->postJson('/api/auth/login', [
             'email' => $owner->email,
             'password' => 'password',
-        ])->assertJsonMissingPath('user.password');
+        ])
+            ->assertOk()
+            ->assertJsonMissingPath('user.password');
     }
 
-    // ------------------------------------------------------------------
-    // Me & Logout
-    // ------------------------------------------------------------------
+    // --------------------------------------------------
+    // PROFIL DAN LOGOUT
+    // --------------------------------------------------
 
     public function test_guest_cannot_access_me(): void
     {
-        $this->getJson('/api/auth/me')->assertUnauthorized();
+        $this->getJson('/api/auth/me')
+            ->assertUnauthorized();
     }
 
     public function test_authenticated_user_can_get_profile(): void
     {
-        Sanctum::actingAs($tenant = $this->tenant());
+        $tenant = $this->tenant();
+
+        Sanctum::actingAs($tenant);
 
         $this->getJson('/api/auth/me')
             ->assertOk()
@@ -82,66 +142,114 @@ class AuthTest extends TestCase
     public function test_logout_revokes_current_token(): void
     {
         $owner = $this->owner();
-        $token = $owner->createToken('test')->plainTextToken;
 
-        $this->withToken($token)->postJson('/api/auth/logout')->assertOk();
+        $token = $owner->createToken('auth-test')
+            ->plainTextToken;
 
-        $this->assertDatabaseCount('personal_access_tokens', 0);
+        $tokenId = $owner->tokens()
+            ->latest('id')
+            ->firstOrFail()
+            ->id;
 
-        // Guard menyimpan user di memori selama satu test; reset agar token dicek ulang.
+        $this->withToken($token)
+            ->postJson('/api/auth/logout')
+            ->assertOk();
+
+        $this->assertDatabaseMissing(
+            'personal_access_tokens',
+            ['id' => $tokenId]
+        );
+
         $this->app['auth']->forgetGuards();
 
-        $this->withToken($token)->getJson('/api/auth/me')->assertUnauthorized();
+        $this->withToken($token)
+            ->getJson('/api/auth/me')
+            ->assertUnauthorized();
     }
 
-    // ------------------------------------------------------------------
-    // Register penghuni (khusus Owner)
-    // ------------------------------------------------------------------
+    // --------------------------------------------------
+    // UNDANGAN AKUN PENGHUNI
+    // --------------------------------------------------
 
     public function test_owner_can_register_tenant(): void
     {
-        Sanctum::actingAs($this->owner());
+        $owner = $this->owner();
+
+        Sanctum::actingAs($owner);
+
+        $email = $this->uniqueEmail('register');
 
         $this->postJson('/api/auth/register', [
             'name' => 'Siti Penghuni',
-            'email' => 'siti@example.com',
+            'email' => $email,
             'phone' => '081234567890',
-            'password' => 'rahasia123',
-            'password_confirmation' => 'rahasia123',
         ])
             ->assertCreated()
             ->assertJsonPath('data.role', 'tenant');
 
-        $this->assertDatabaseHas('users', ['email' => 'siti@example.com', 'role' => 'tenant']);
+        $tenant = User::where('email', $email)
+            ->firstOrFail();
+
+        $this->assertDatabaseHas('users', [
+            'id' => $tenant->id,
+            'role' => UserRole::Tenant->value,
+            'activated_at' => null,
+        ]);
+
+        $this->assertFalse($tenant->isActivated());
+
+        $this->assertSame(
+            1,
+            $tenant->tenantInvitations()->count()
+        );
+
+        Mail::assertSent(
+            TenantActivationMail::class,
+            1
+        );
     }
 
     public function test_owner_cannot_register_another_owner_via_role_field(): void
     {
         Sanctum::actingAs($this->owner());
 
+        $email = $this->uniqueEmail('role-test');
+
         $this->postJson('/api/auth/register', [
             'name' => 'Penyusup',
-            'email' => 'penyusup@example.com',
+            'email' => $email,
             'phone' => '081234567891',
-            'password' => 'rahasia123',
-            'password_confirmation' => 'rahasia123',
-            'role' => 'owner', // harus diabaikan
-        ])->assertCreated();
+            'role' => 'owner',
+        ])
+            ->assertCreated();
 
-        $this->assertDatabaseHas('users', ['email' => 'penyusup@example.com', 'role' => 'tenant']);
+        $this->assertDatabaseHas('users', [
+            'email' => $email,
+            'role' => UserRole::Tenant->value,
+        ]);
+
+        $this->assertDatabaseMissing('users', [
+            'email' => $email,
+            'role' => UserRole::Owner->value,
+        ]);
     }
 
     public function test_tenant_cannot_register_users(): void
     {
         Sanctum::actingAs($this->tenant());
 
+        $email = $this->uniqueEmail('blocked');
+
         $this->postJson('/api/auth/register', [
-            'name' => 'X',
-            'email' => 'x@example.com',
+            'name' => 'Penghuni Baru',
+            'email' => $email,
             'phone' => '081234567892',
-            'password' => 'rahasia123',
-            'password_confirmation' => 'rahasia123',
-        ])->assertForbidden();
+        ])
+            ->assertForbidden();
+
+        $this->assertDatabaseMissing('users', [
+            'email' => $email,
+        ]);
     }
 
     public function test_register_validates_input(): void
@@ -151,15 +259,18 @@ class AuthTest extends TestCase
         $this->postJson('/api/auth/register', [
             'email' => 'bukan-email',
             'phone' => '12345',
-            'password' => 'pendek',
         ])
             ->assertUnprocessable()
-            ->assertJsonValidationErrors(['name', 'email', 'phone', 'password']);
+            ->assertJsonValidationErrors([
+                'name',
+                'email',
+                'phone',
+            ]);
     }
 
-    // ------------------------------------------------------------------
-    // Middleware role
-    // ------------------------------------------------------------------
+    // --------------------------------------------------
+    // ROLE DAN MIDDLEWARE
+    // --------------------------------------------------
 
     public function test_owner_can_access_owner_dashboard(): void
     {
@@ -167,28 +278,38 @@ class AuthTest extends TestCase
 
         $this->getJson('/api/owner/dashboard')
             ->assertOk()
-            ->assertJsonStructure(['summary' => ['total_rooms', 'rooms_by_status', 'total_tenants', 'total_master_items']]);
+            ->assertJsonStructure([
+                'summary' => [
+                    'total_rooms',
+                    'rooms_by_status',
+                    'total_tenants',
+                    'total_master_items',
+                ],
+            ]);
     }
 
     public function test_tenant_cannot_access_owner_dashboard(): void
     {
         Sanctum::actingAs($this->tenant());
 
-        $this->getJson('/api/owner/dashboard')->assertForbidden();
+        $this->getJson('/api/owner/dashboard')
+            ->assertForbidden();
     }
 
     public function test_owner_cannot_access_tenant_dashboard(): void
     {
         Sanctum::actingAs($this->owner());
 
-        $this->getJson('/api/tenant/dashboard')->assertForbidden();
+        $this->getJson('/api/tenant/dashboard')
+            ->assertForbidden();
     }
 
     public function test_api_returns_json_even_without_accept_header(): void
     {
-        // Tanpa getJson(): memastikan ForceJsonResponse bekerja.
         $this->get('/api/owner/dashboard')
             ->assertUnauthorized()
-            ->assertJson(['message' => 'Unauthenticated.']);
+            ->assertJson([
+                'message' => 'Unauthenticated.',
+            ]);
     }
 }

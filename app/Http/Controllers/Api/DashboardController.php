@@ -10,6 +10,7 @@ use App\Models\Room;
 use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use App\Models\Rental;
 
 class DashboardController extends Controller
 {
@@ -45,9 +46,61 @@ class DashboardController extends Controller
      * oleh modul sewa/inspeksi (bagian teman).
      */
     public function tenant(Request $request): JsonResponse
-    {
-        return response()->json([
-            'user' => new UserResource($request->user()),
-        ]);
-    }
+{
+    $user = $request->user();
+
+    // Ambil kontrak milik akun login saja.
+    // Relasi rentals() membatasi berdasarkan tenant_id.
+    $rentals = $user->rentals()
+        ->with([
+            'room:id,room_number,type',
+        ])
+        ->orderByDesc('start_date')
+        ->orderByDesc('id')
+        ->get();
+
+    // Format data kontrak untuk respons API.
+    $contracts = $rentals->map(
+        function (Rental $rental): array {
+            return [
+                'id' => $rental->id,
+
+                'rental_code' => $rental->rental_code,
+
+                'room' => [
+                    'id' => $rental->room?->id,
+                    'room_number' => $rental->room?->room_number,
+                    'type' => $rental->room?->type,
+                ],
+
+                'start_date' =>
+                    $rental->start_date?->toDateString(),
+
+                'end_date' =>
+                    $rental->end_date?->toDateString(),
+
+                'deposit_amount' =>
+                    (int) $rental->deposit_amount,
+
+                'status' => $rental->status->value,
+
+                'status_label' => $rental->status->label(),
+            ];
+        }
+    );
+
+    return response()->json([
+        'user' => new UserResource($user),
+
+        'summary' => [
+            'total_contracts' => $contracts->count(),
+        ],
+
+        'contracts' => $contracts->values()->all(),
+
+        // Kedua modul ini belum terhubung.
+        'inspection_available' => false,
+        'deposit_settlement_available' => false,
+    ]);
+  }
 }

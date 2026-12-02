@@ -1,0 +1,52 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Http\Controllers\Web;
+
+use App\Http\Controllers\Controller;
+use App\Models\User;
+use App\Services\FinalUiReadModel;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\View\View;
+
+/** Hanya GET. POST kamar/penghuni/sewa tetap controller operasional existing. */
+final class FinalOwnerUiController extends Controller
+{
+    public function dashboard(Request $request, FinalUiReadModel $data): View
+    {
+        abort_unless($request->user()?->isOwner() ?? false, 403);
+        return view('final-ui.owner.dashboard', [
+            'summary' => $data->ownerSummary((int) $request->user()->id),
+        ]);
+    }
+
+    public function tenants(Request $request, FinalUiReadModel $data): View
+    {
+        abort_unless($request->user()?->isOwner() ?? false, 403);
+        $search = trim((string) $request->query('search', ''));
+        $tenants = User::tenants()
+            ->when($search !== '', fn ($q) => $q->where(fn ($inner) => $inner
+                ->where('name', 'like', "%{$search}%")
+                ->orWhere('email', 'like', "%{$search}%")
+                ->orWhere('phone', 'like', "%{$search}%")))
+            ->orderBy('name')
+            ->paginate(15)->withQueryString();
+        $contracts = $data->ownerTenantRentals((int) $request->user()->id,
+            $tenants->getCollection()->pluck('id'));
+        return view('final-ui.owner.tenants', compact('tenants', 'contracts', 'search'));
+    }
+
+    public function rentals(Request $request, FinalUiReadModel $data): View
+    {
+        abort_unless($request->user()?->isOwner() ?? false, 403);
+        $search = trim((string) $request->query('search', ''));
+        $rentals = $data->ownerRentals((int) $request->user()->id, $search);
+        $tenants = User::tenants()->orderBy('name')->get(['id', 'name']);
+        // Mengizinkan pemilihan kamar untuk periode mendatang; backend memvalidasi benturan.
+        $rooms = DB::table('rooms')->orderBy('room_number')
+            ->get(['id', 'room_number', 'status']);
+        return view('final-ui.owner.rentals', compact('rentals', 'tenants', 'rooms', 'search'));
+    }
+}

@@ -25,3 +25,21 @@ _ide_helper.php
 Homestead.json
 Homestead.yaml
 Thumbs.db
+# KosAudit - Security & Backup Protection
+
+.env.*
+!.env.example
+
+*.bak
+*.backup
+*.old
+*.tmp
+
+/database/backups/
+/backups/
+*.sql.gz
+*.dump
+
+/storage/app/private/
+/storage/logs/*.log
+.DS_Store

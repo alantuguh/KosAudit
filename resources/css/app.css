@@ -102,3 +102,214 @@ body {
     outline: 2px solid var(--ui-brand-500);
     outline-offset: 3px;
 }
+
+/* KosAudit — Perbaikan Select Kondisi Check-in */
+
+.checkin-condition-select {
+    display: block;
+    width: 100%;
+    min-height: 44px;
+    padding: 10px 14px;
+
+    background-color: #ffffff !important;
+    color: #1f2937 !important;
+
+    border: 1px solid #cbd5e1;
+    border-radius: 10px;
+
+    font-size: 14px;
+    line-height: 1.5;
+    appearance: auto;
+    cursor: pointer;
+}
+
+.checkin-condition-select option {
+    background-color: #ffffff;
+    color: #1f2937;
+}
+
+.checkin-condition-select:focus {
+    outline: 2px solid #86b99a;
+    outline-offset: 2px;
+}
+
+/* ============================================
+   KOSAUDIT — GLOBAL FORM CONTRAST FIX
+   Berlaku untuk Owner dan Penghuni
+   Tidak mengubah fungsi formulir/backend
+   ============================================ */
+
+/* Tema default: gelap */
+:root {
+    --ka-form-bg: #183b2b;
+    --ka-form-text: #ffffff;
+    --ka-form-border: #99b7a2;
+    --ka-form-placeholder: #c9dfcf;
+    --ka-form-focus: #f0d18a;
+    --ka-form-scheme: dark;
+}
+
+/* Tema terang */
+:root[data-theme="light"] {
+    --ka-form-bg: #ffffff;
+    --ka-form-text: #193b2a;
+    --ka-form-border: #789782;
+    --ka-form-placeholder: #526e5b;
+    --ka-form-focus: #a26a29;
+    --ka-form-scheme: light;
+}
+
+/* Tema gelap eksplisit */
+:root[data-theme="dark"] {
+    --ka-form-bg: #183b2b;
+    --ka-form-text: #ffffff;
+    --ka-form-border: #99b7a2;
+    --ka-form-placeholder: #c9dfcf;
+    --ka-form-focus: #f0d18a;
+    --ka-form-scheme: dark;
+}
+
+/* Ikuti sistem jika belum ada atribut tema */
+@media (prefers-color-scheme: light) {
+    :root:not([data-theme]) {
+        --ka-form-bg: #ffffff;
+        --ka-form-text: #193b2a;
+        --ka-form-border: #789782;
+        --ka-form-placeholder: #526e5b;
+        --ka-form-focus: #a26a29;
+        --ka-form-scheme: light;
+    }
+}
+
+/* Input utama seluruh formulir */
+body
+    form
+    :is(
+        input:not([type]),
+        input[type="text"],
+        input[type="email"],
+        input[type="password"],
+        input[type="tel"],
+        input[type="number"],
+        input[type="date"],
+        input[type="datetime-local"],
+        input[type="search"],
+        input[type="url"],
+        textarea,
+        select
+    ) {
+    background-color: var(--ka-form-bg) !important;
+    color: var(--ka-form-text) !important;
+    border-color: var(--ka-form-border) !important;
+    caret-color: var(--ka-form-text);
+    color-scheme: var(--ka-form-scheme);
+    opacity: 1;
+}
+
+/* Placeholder agar mudah dibaca */
+body form input::placeholder,
+body form textarea::placeholder {
+    color: var(--ka-form-placeholder) !important;
+    opacity: 1 !important;
+}
+
+/* Dropdown bawaan browser */
+body form select option {
+    background-color: var(--ka-form-bg);
+    color: var(--ka-form-text);
+}
+
+/* Fokus keyboard / aktif mengetik */
+body form :is(input, textarea, select):focus-visible {
+    outline: 3px solid var(--ka-form-focus);
+    outline-offset: 2px;
+}
+
+/* Input upload foto */
+body form input[type="file"] {
+    color: var(--ka-form-text) !important;
+}
+
+body form input[type="file"]::file-selector-button {
+    background-color: var(--ka-form-bg);
+    color: var(--ka-form-text);
+    border: 1px solid var(--ka-form-border);
+    border-radius: 8px;
+    padding: 9px 12px;
+    margin-right: 12px;
+    cursor: pointer;
+}
+
+/* Checkbox dan radio tetap menggunakan
+   gaya aslinya, hanya aksennya disesuaikan */
+body form input[type="checkbox"],
+body form input[type="radio"] {
+    accent-color: #27704c;
+}
+
+/* Cegah zoom otomatis pada iOS */
+@media (max-width: 640px) {
+    body form :is(input, textarea, select) {
+        font-size: 16px;
+    }
+}
+
+/* ============================================
+   KOSAUDIT — TENANT DEPOSIT FORM FIX
+   Kontras konsisten: Terang, Gelap, Sistem
+   ============================================ */
+
+/* Default: terang */
+:root {
+    --ka-reason-bg: #ffffff;
+    --ka-reason-text: #193b2a;
+    --ka-reason-placeholder: #526e5b;
+    --ka-reason-border: #789782;
+    --ka-reason-scheme: light;
+}
+
+/* Pilihan Gelap */
+:root[data-theme="dark"],
+body[data-theme="dark"] {
+    --ka-reason-bg: #183b2b;
+    --ka-reason-text: #ffffff;
+    --ka-reason-placeholder: #cbded0;
+    --ka-reason-border: #9bbca6;
+    --ka-reason-scheme: dark;
+}
+
+/* Pilihan Sistem: OS sedang gelap */
+@media (prefers-color-scheme: dark) {
+    :root:not([data-theme]),
+    :root[data-theme="system"] {
+        --ka-reason-bg: #183b2b;
+        --ka-reason-text: #ffffff;
+        --ka-reason-placeholder: #cbded0;
+        --ka-reason-border: #9bbca6;
+        --ka-reason-scheme: dark;
+    }
+}
+
+/* Khusus textarea alasan keberatan */
+html body form textarea.ka-deposit-reason {
+    background-color: var(--ka-reason-bg) !important;
+    color: var(--ka-reason-text) !important;
+    -webkit-text-fill-color: var(--ka-reason-text) !important;
+    border: 1px solid var(--ka-reason-border) !important;
+    caret-color: var(--ka-reason-text);
+    color-scheme: var(--ka-reason-scheme);
+    opacity: 1 !important;
+}
+
+/* Placeholder */
+html body form textarea.ka-deposit-reason::placeholder {
+    color: var(--ka-reason-placeholder) !important;
+    -webkit-text-fill-color: var(--ka-reason-placeholder) !important;
+    opacity: 1 !important;
+}
+
+/* Fokus */
+html body form textarea.ka-deposit-reason:focus-visible {
+    outline: 2px solid #70bb89;
+    outline-offset: 2px;
+}

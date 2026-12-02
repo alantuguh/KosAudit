@@ -1,7 +1,8 @@
 <?php
 
 namespace App\Http\Controllers\Api\Owner;
-
+use App\Enums\RentalStatus;
+use Illuminate\Validation\ValidationException;
 use App\Enums\RoomStatus;
 use App\Http\Controllers\Concerns\ResolvesPerPage;
 use App\Http\Controllers\Controller;
@@ -69,43 +70,109 @@ class RoomController extends Controller
      * PUT/PATCH /api/owner/rooms/{room}
      * Jika "items" dikirim, daftar item kamar diganti seluruhnya (sync).
      */
-    public function update(UpdateRoomRequest $request, Room $room): RoomResource
-    {
-        DB::transaction(function () use ($request, $room) {
-            $room->update($request->safe()->except('items'));
 
-            if ($request->has('items')) {
-                $room->masterItems()->sync($this->pivotData($request->validated('items')));
-            }
-        });
+    public function update(
+    UpdateRoomRequest $request,
+    Room $room
+): RoomResource {
+    $room = DB::transaction(function () use ($request, $room) {
 
-        return (new RoomResource($room->refresh()->load('masterItems')))
-            ->additional(['message' => 'Kamar berhasil diperbarui.']);
-    }
+        // Kunci baris kamar agar tidak diubah bersamaan
+        // dengan proses pembuatan kontrak.
+        $lockedRoom = Room::query()
+            ->lockForUpdate()
+            ->findOrFail($room->getKey());
 
-    /**
-     * DELETE /api/owner/rooms/{room}
-     * Soft delete: riwayat sewa/inspeksi lama tetap aman.
-     */
-    public function destroy(Room $room): JsonResponse
-    {
-        if ($room->status === RoomStatus::Occupied) {
-            return response()->json([
-                'message' => 'Kamar yang sedang terisi tidak bisa dihapus.',
-            ], JsonResponse::HTTP_UNPROCESSABLE_ENTITY);
+        // Periksa kontrak terjadwal atau aktif.
+        $hasProtectedRental = $lockedRoom->rentals()
+            ->whereIn('status', [
+                RentalStatus::Scheduled->value,
+                RentalStatus::Active->value,
+            ])
+            ->exists();
+
+        if (
+            $lockedRoom->status === RoomStatus::Occupied ||
+            $hasProtectedRental
+        ) {
+            throw ValidationException::withMessages([
+                'room' =>
+                    'Kamar memiliki kontrak terjadwal atau aktif. '
+                    . 'Data kamar tidak dapat diubah saat ini.',
+            ]);
         }
 
-        $room->delete();
+        $lockedRoom->update(
+            $request->safe()->except('items')
+        );
 
-        return response()->json(['message' => 'Kamar berhasil dihapus.']);
-    }
+        if ($request->has('items')) {
+            $lockedRoom->masterItems()->sync(
+                $this->pivotData(
+                    $request->validated('items')
+                )
+            );
+        }
 
-    /**
-     * [{master_item_id: 1, quantity: 2}] => [1 => ['quantity' => 2]]
-     *
-     * @param  array<int, array{master_item_id: int, quantity?: int|null}>  $items
-     * @return array<int, array{quantity: int}>
-     */
+        return $lockedRoom;
+    }, attempts: 3);
+
+    return (new RoomResource(
+        $room->refresh()->load('masterItems')
+    ))->additional([
+        'message' => 'Kamar berhasil diperbarui.',
+    ]);
+}
+
+
+
+public function destroy(Room $room): JsonResponse
+{
+    DB::transaction(function () use ($room): void {
+
+        // Kunci kamar agar proses pengarsipan tidak
+        // berjalan bersamaan dengan perubahan data.
+        $lockedRoom = Room::query()
+            ->lockForUpdate()
+            ->findOrFail($room->getKey());
+
+        // Periksa seluruh riwayat kontrak, termasuk
+        // kontrak yang sudah selesai.
+        $hasRentalHistory = DB::table('rentals')
+            ->where('room_id', $lockedRoom->id)
+            ->exists();
+
+        if ($hasRentalHistory) {
+            throw ValidationException::withMessages([
+                'room' =>
+                    'Kamar memiliki riwayat kontrak sewa. '
+                    . 'Kamar tidak dapat dihapus karena '
+                    . 'data inspeksi dan deposit harus '
+                    . 'tetap dapat ditelusuri.',
+            ]);
+        }
+
+        // Tambahan pengaman terhadap kamar berstatus terisi.
+        if ($lockedRoom->status === RoomStatus::Occupied) {
+            throw ValidationException::withMessages([
+                'room' =>
+                    'Kamar berstatus terisi dan '
+                    . 'tidak dapat diarsipkan.',
+            ]);
+        }
+
+        // Model Room menggunakan SoftDeletes.
+        // Data hanya ditandai deleted_at.
+        $lockedRoom->delete();
+
+    }, attempts: 3);
+
+    return response()->json([
+        'message' => 'Kamar berhasil diarsipkan.',
+    ]);
+}
+
+
     private function pivotData(array $items): array
     {
         return collect($items)
