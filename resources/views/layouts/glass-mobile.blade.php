@@ -12,7 +12,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@24,400,0,0">
+    <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined&display=block" rel="stylesheet">
 
     {{-- Terapkan tema lebih awal agar tidak berkedip --}}
     <script>
@@ -39,6 +39,7 @@
         ['route' => 'mobile.deposit', 'icon' => 'account_balance_wallet', 'label' => 'Deposit'],
         ['route' => 'portal.dashboard', 'icon' => 'desktop_windows', 'label' => 'Versi Web'],
     ];
+    $notifCount = $shell->notifications(auth()->user())->count();
     @endphp
 
     <div
@@ -46,26 +47,44 @@
         style="--app-background-image: url('{{ asset('images/bg_sudut.jpg') }}');">
         <div class="ui-mobile-shell">
 
-            {{-- Header & tab bar: kartu premium glass melayang (sama dengan shell desktop) --}}
+            {{-- Header: brand portal penghuni, tema, dan keluar --}}
             <x-glass-card as="header" level="premium" class="ui-mobile-header">
                 <div class="ui-mobile-header-inner">
-                    <div class="flex min-w-0 items-center gap-2">
+                    <a href="{{ route('mobile.beranda') }}" class="flex min-w-0 items-center gap-3 no-underline">
                         <span class="ui-icon-tile ui-tone-brand">
                             <span class="material-symbols-outlined" aria-hidden="true">verified_user</span>
                         </span>
-                        <span class="ui-sidebar-title">KosAudit</span>
-                    </div>
+                        <span class="min-w-0">
+                            <span class="ui-sidebar-title block">KosAudit</span>
+                            <span class="ui-caption block">Portal Penghuni</span>
+                        </span>
+                    </a>
 
-                    <x-glass-account-menu />
+                    <div class="flex items-center gap-1">
+                        <a href="{{ route('deposit.tenant.index') }}" class="ui-icon-btn" aria-label="Pemberitahuan ({{ $notifCount }})" title="Pemberitahuan">
+                            <span class="material-symbols-outlined" aria-hidden="true">notifications</span>
+                            @if ($notifCount > 0)
+                            <span class="ui-icon-btn-dot" aria-hidden="true"></span>
+                            @endif
+                        </a>
+
+                        <button type="button" class="ui-icon-btn ui-theme-toggle" data-theme-toggle aria-label="Ganti tema" title="Ganti tema">
+                            <span class="material-symbols-outlined ui-theme-icon-dark" aria-hidden="true">dark_mode</span>
+                            <span class="material-symbols-outlined ui-theme-icon-light" aria-hidden="true">light_mode</span>
+                        </button>
+
+                        <form method="POST" action="{{ route('logout') }}">
+                            @csrf
+                            <button type="submit" class="ui-icon-btn" aria-label="Keluar" title="Keluar">
+                                <span class="material-symbols-outlined" aria-hidden="true">logout</span>
+                            </button>
+                        </form>
+                    </div>
                 </div>
             </x-glass-card>
 
             <main class="ui-mobile-content">
                 <x-glass-alert />
-
-                <x-glass-alert type="warning" title="Mode pratinjau">
-                    Data kamar, inspeksi, dan deposit di tampilan ini adalah contoh; backend penghuni baru menyediakan profil akun.
-                </x-glass-alert>
 
                 @yield('content')
             </main>

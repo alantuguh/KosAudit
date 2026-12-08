@@ -67,10 +67,14 @@ final class DepositOwnerController extends Controller
                 'dc.id as case_id',
                 'dc.status as case_status',
                 'dc.revision_no',
-                'dc.refund_amount'
+                'dc.refund_amount',
+                'dc.deduction_total',
+                'dc.paid_amount',
+                'r.actual_checkout_at'
             )
             ->orderByDesc('r.id')
-            ->paginate(15);
+            ->limit(500)
+            ->get();
 
         return view('deposit.owner.index', compact('rentals'));
     }
@@ -134,7 +138,19 @@ final class DepositOwnerController extends Controller
                 ->first()
             : null;
 
+        // Catatan & foto inspeksi per temuan (awal dan akhir) untuk tampilan potongan.
+        $itemIds = $findings->flatMap(fn ($f) => [$f->checkin_item_id, $f->checkout_item_id])->unique()->values();
+        $itemNotes = $itemIds->isEmpty() ? collect() : DB::table('inspection_items')
+            ->whereIn('id', $itemIds)->pluck('notes', 'id');
+        $itemPhotos = $itemIds->isEmpty() ? collect() : DB::table('inspection_photos')
+            ->whereIn('inspection_item_id', $itemIds)->orderBy('id')
+            ->get(['id', 'inspection_item_id'])->groupBy('inspection_item_id');
+        $tenantUser = \App\Models\User::find($rental->tenant_id);
+
         return view('deposit.owner.show', compact(
+            'itemNotes',
+            'itemPhotos',
+            'tenantUser',
             'rental',
             'case',
             'tenant',
@@ -341,7 +357,8 @@ final class DepositOwnerController extends Controller
             'transferred_on' => [
                 'required',
                 'date_format:Y-m-d',
-                'before_or_equal:today',
+                // "Hari ini" mengikuti tanggal operasional WIB, bukan UTC server.
+                'before_or_equal:' . now('Asia/Jakarta')->toDateString(),
             ],
         ]);
 

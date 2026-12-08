@@ -42,8 +42,11 @@ final class InspectionComparisonController extends Controller
                 'co.id as checkout_id',
                 'co.status as checkout_status',
             ])
+            ->addSelect(['dc.status as deposit_status', 'dc.deduction_total'])
+            ->leftJoin('deposit_cases as dc', 'dc.rental_id', '=', 'r.id')
             ->orderByDesc('r.id')
-            ->paginate(15);
+            ->limit(500)
+            ->get();
 
         return view('inspeksi.komparasi.index', compact('rentals'));
     }
@@ -59,7 +62,17 @@ final class InspectionComparisonController extends Controller
 
         $comparison = $comparisonService->compare($rental);
 
+        // Biaya per temuan (bila audit deposit sudah dimulai) untuk "Estimasi Beban".
+        $case = \Illuminate\Support\Facades\DB::table('deposit_cases')
+            ->where('rental_id', $rental->id)->where('owner_id', $owner->id)->first();
+        $findings = $case
+            ? \Illuminate\Support\Facades\DB::table('deposit_findings')
+                ->where('deposit_case_id', $case->id)->get()->keyBy('sort_order')
+            : collect();
+
         return view('inspeksi.komparasi.show', [
+            'case' => $case,
+            'findings' => $findings,
             'rental' => $rental,
             'room' => Room::findOrFail($rental->room_id),
             'tenant' => User::findOrFail($rental->tenant_id),

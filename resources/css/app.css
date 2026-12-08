@@ -25,6 +25,8 @@
 @import "./foundations/backgrounds.css";
 @import "./foundations/layout.css";
 @import "./foundations/patterns.css";
+@import "./foundations/shell-classic.css";
+@import "./foundations/pages-classic.css";
 
 /* =========================================================
    4. TAILWIND SOURCE DETECTION
@@ -197,7 +199,7 @@ body
         input[type="url"],
         textarea,
         select
-    ) {
+    ):not(.ui-glass-input):not(.ui-select):not(.ui-textarea) {
     background-color: var(--ka-form-bg) !important;
     color: var(--ka-form-text) !important;
     border-color: var(--ka-form-border) !important;
@@ -207,14 +209,14 @@ body
 }
 
 /* Placeholder agar mudah dibaca */
-body form input::placeholder,
-body form textarea::placeholder {
+body form input:not(.ui-glass-input)::placeholder,
+body form textarea:not(.ui-textarea)::placeholder {
     color: var(--ka-form-placeholder) !important;
     opacity: 1 !important;
 }
 
 /* Dropdown bawaan browser */
-body form select option {
+body form select:not(.ui-select) option {
     background-color: var(--ka-form-bg);
     color: var(--ka-form-text);
 }

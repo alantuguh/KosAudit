@@ -1,661 +1,202 @@
-
 @extends('layouts.glass')
 
-@section('title', 'Rincian Deposit Saya')
+@section('title', 'Rincian Deposit')
 
 @section('content')
-
 @php
-    $rupiah = fn ($n) =>
-        'Rp' . number_format((int) $n, 0, ',', '.');
+    use App\Support\ItemIcon;
+    use App\Support\StatusLabel;
+    use App\Support\TenantPortal as TP;
 
-    $labels = [
-        'draft' => 'Sedang Direvisi Owner',
-        'awaiting_tenant' => 'Menunggu Konfirmasi Anda',
-        'disputed' => 'Keberatan Sedang Ditinjau',
-        'approved' => 'Anda Sudah Menyetujui',
-        'paid' => 'Pengembalian Dicatat Owner',
-    ];
+    $rupiah = fn ($v) => StatusLabel::rupiah($v);
+    $items = collect($items);
+    $charged = $items->where('decision', 'charged');
+    $stage = TP::stage($audit);
+    $rekening = auth()->user()->maskedBankAccount();
+    $room = \Illuminate\Support\Facades\DB::table('rooms')->where('id', $rental->room_id)->value('room_number');
+    $photoUrl = fn ($id) => route('deposit.evidence.photo', ['case' => $audit->id, 'photo' => $id]);
 @endphp
 
-{{-- ==========================================
-     KOSAUDIT — TENANT DEPOSIT UI FIX
-
-     Memperbaiki:
-     - Kontras textarea keberatan
-     - Tema Terang / Gelap / Sistem
-     - Ukuran thumbnail bukti foto
-
-     Tidak mengubah backend atau route.
-     ========================================== --}}
-
-<style>
-    /* Default: sistem terang */
-    :root {
-        --ka-dispute-bg: #ffffff;
-        --ka-dispute-text: #193b2a;
-        --ka-dispute-placeholder: #526e5b;
-        --ka-dispute-border: #789782;
-        --ka-dispute-focus: #27704c;
-        --ka-dispute-scheme: light;
-    }
-
-    /* Sistem mengikuti OS ketika tema tidak dipaksa */
-    @media (prefers-color-scheme: dark) {
-        :root:not([data-theme="light"]):not([data-theme="dark"]) {
-            --ka-dispute-bg: #183b2b;
-            --ka-dispute-text: #ffffff;
-            --ka-dispute-placeholder: #cbded0;
-            --ka-dispute-border: #9bbca6;
-            --ka-dispute-focus: #f0d18a;
-            --ka-dispute-scheme: dark;
-        }
-    }
-
-    /* Tema terang eksplisit */
-    :root[data-theme="light"],
-    body[data-theme="light"] {
-        --ka-dispute-bg: #ffffff;
-        --ka-dispute-text: #193b2a;
-        --ka-dispute-placeholder: #526e5b;
-        --ka-dispute-border: #789782;
-        --ka-dispute-focus: #27704c;
-        --ka-dispute-scheme: light;
-    }
-
-    /* Tema gelap eksplisit */
-    :root[data-theme="dark"],
-    body[data-theme="dark"] {
-        --ka-dispute-bg: #183b2b;
-        --ka-dispute-text: #ffffff;
-        --ka-dispute-placeholder: #cbded0;
-        --ka-dispute-border: #9bbca6;
-        --ka-dispute-focus: #f0d18a;
-        --ka-dispute-scheme: dark;
-    }
-
-    /* Form alasan keberatan */
-    html body form.ka-deposit-dispute-form
-    textarea.ka-dispute-reason {
-        display: block;
-        width: 100%;
-        min-height: 120px;
-        padding: 12px 14px;
-
-        background-color: var(--ka-dispute-bg) !important;
-        color: var(--ka-dispute-text) !important;
-        -webkit-text-fill-color:
-            var(--ka-dispute-text) !important;
-
-        border: 1px solid var(--ka-dispute-border) !important;
-        border-radius: 12px;
-
-        caret-color: var(--ka-dispute-text);
-        color-scheme: var(--ka-dispute-scheme);
-
-        font: inherit;
-        line-height: 1.6;
-        opacity: 1 !important;
-
-        resize: vertical;
-        box-sizing: border-box;
-    }
-
-    /* Placeholder */
-    html body form.ka-deposit-dispute-form
-    textarea.ka-dispute-reason::placeholder {
-        color: var(--ka-dispute-placeholder) !important;
-        -webkit-text-fill-color:
-            var(--ka-dispute-placeholder) !important;
-        opacity: 1 !important;
-    }
-
-    /* Fokus keyboard */
-    html body form.ka-deposit-dispute-form
-    textarea.ka-dispute-reason:focus-visible {
-        outline: 3px solid var(--ka-dispute-focus);
-        outline-offset: 2px;
-    }
-
-    /* Input foto pendukung */
-    .ka-deposit-dispute-form input[type="file"] {
-        color: var(--ka-dispute-text);
-        color-scheme: var(--ka-dispute-scheme);
-        max-width: 100%;
-    }
-
-    .ka-deposit-dispute-form
-    input[type="file"]::file-selector-button {
-        background: var(--ka-dispute-bg);
-        color: var(--ka-dispute-text);
-
-        border: 1px solid var(--ka-dispute-border);
-        border-radius: 8px;
-
-        padding: 9px 12px;
-        margin-right: 12px;
-
-        cursor: pointer;
-    }
-
-    /* Thumbnail bukti inspeksi */
-    .ka-photo-link {
-        display: block;
-        width: 96px;
-        height: 96px;
-        max-width: 100%;
-        overflow: hidden;
-        border-radius: 10px;
-    }
-
-    .ka-photo-link img.ka-evidence-thumbnail {
-        display: block;
-        width: 96px !important;
-        height: 96px !important;
-        max-width: 100% !important;
-
-        object-fit: cover !important;
-        border-radius: 10px;
-
-        border: 1px solid var(--ka-dispute-border);
-    }
-
-    .ka-photo-link:focus-visible {
-        outline: 3px solid var(--ka-dispute-focus);
-        outline-offset: 3px;
-    }
-
-    /* Adaptasi layar kecil */
-    @media (max-width: 640px) {
-        html body form.ka-deposit-dispute-form
-        textarea.ka-dispute-reason {
-            font-size: 16px;
-        }
-    }
-
-    /* Menghormati preferensi pengurangan animasi */
-    @media (prefers-reduced-motion: reduce) {
-        .ka-photo-link,
-        .ka-dispute-reason {
-            transition: none !important;
-        }
-    }
-</style>
-
-{{-- ==========================================
-     HEADER HALAMAN
-     ========================================== --}}
-
 <x-glass-page-header
-    eyebrow="Tahap 11B–D • Portal Penghuni"
-    title="Rincian Deposit"
-    description="Periksa keputusan item dan foto pendukung sebelum menyetujui atau mengajukan keberatan."
-/>
+    :eyebrow="'Rincian Deposit • Revisi ' . $version->revision_no"
+    :title="'Pengembalian Deposit Kamar ' . $room"
+    :description="'Kontrak ' . $rental->rental_code . ' • Dikirim ' . TP::date($version->published_at, 'd M Y H:i')">
+    <x-slot:actions>
+        <x-glass-button :href="route('deposit.tenant.index')" variant="secondary" :block="false">
+            <span class="material-symbols-outlined" aria-hidden="true">arrow_back</span>
+            Deposit Saya
+        </x-glass-button>
+    </x-slot:actions>
+</x-glass-page-header>
 
-{{-- PESAN BERHASIL --}}
+<div class="grid grid-cols-1 items-start gap-6 xl:grid-cols-3">
 
-@if(session('success'))
-    <div
-        role="status"
-        class="ui-inset p-4 mt-4"
-    >
-        {{ session('success') }}
-    </div>
-@endif
-
-{{-- PESAN VALIDASI --}}
-
-@if($errors->any())
-    <div
-        role="alert"
-        class="ui-inset p-4 mt-4"
-    >
-        <ul class="list-disc ml-5">
-            @foreach($errors->all() as $e)
-                <li>{{ $e }}</li>
-            @endforeach
-        </ul>
-    </div>
-@endif
-
-{{-- ==========================================
-     RINGKASAN DEPOSIT
-     ========================================== --}}
-
-<x-glass-card
-    level="subtle"
-    class="p-6 space-y-4 mt-5"
->
-    <h2 class="ui-heading-md">
-        {{ $rental->rental_code }}
-        · Revisi {{ $version->revision_no }}
-    </h2>
-
-    <p class="ui-caption">
-        Status:
-        {{ $labels[$audit->status] ?? $audit->status }}.
-        Angka di bawah adalah revisi terakhir
-        yang secara resmi dikirim.
-    </p>
-
-    <dl class="ui-dl">
-        <div>
-            <dt>Deposit Awal</dt>
-            <dd>
-                {{ $rupiah($version->deposit_amount) }}
-            </dd>
-        </div>
-
-        <div>
-            <dt>Total Potongan Terverifikasi</dt>
-            <dd>
-                {{ $rupiah($version->deduction_total) }}
-            </dd>
-        </div>
-
-        <div>
-            <dt>Nominal Pengembalian</dt>
-            <dd class="font-bold">
-                {{ $rupiah($version->refund_amount) }}
-            </dd>
-        </div>
-    </dl>
-</x-glass-card>
-
-{{-- ==========================================
-     RINCIAN KEPUTUSAN BARANG
-     ========================================== --}}
-
-<x-glass-card
-    level="subtle"
-    class="p-6 space-y-4 mt-5"
->
-    <h2 class="ui-heading-md">
-        Rincian Keputusan Barang
-    </h2>
-
-    @forelse($items as $item)
-
-        <div class="ui-inset p-4 space-y-3">
-
-            <p class="font-semibold">
-                {{ $item['item'] }}
-            </p>
-
-            <p class="ui-caption">
-                Kondisi
-                {{ $item['initial_condition'] }}
-                →
-                {{ $item['final_condition'] }}
-            </p>
-
-
-{{-- Estimasi biaya dari snapshot audit --}}
-@if(array_key_exists('estimated_replacement_cost', $item)
-    && $item['estimated_replacement_cost'] !== null)
-
-    <p class="text-sm">
-        Estimasi biaya perbaikan/penggantian:
-        <strong>
-            {{ $rupiah($item['estimated_replacement_cost']) }}
-        </strong>
-    </p>
-
-@else
-    <p class="ui-caption">
-        Estimasi biaya belum tercatat pada revisi ini.
-    </p>
-@endif
-
-
-            <p>
-                {{ $item['decision'] === 'charged'
-                    ? 'Potongan'
-                    : 'Tanpa Potongan'
-                }}:
-
-                <strong>
-                    {{ $rupiah($item['amount']) }}
-                </strong>
-            </p>
-
-            @if($item['reason'])
-                <p class="text-sm whitespace-pre-line">
-                    Dasar keputusan:
-                    {{ $item['reason'] }}
-                </p>
-            @endif
-
-            {{-- FOTO AWAL DAN AKHIR --}}
-
-            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-
-                {{-- FOTO CHECK-IN --}}
-                <div class="space-y-2">
-
-                    <p class="ui-caption">
-                        Foto awal
-                    </p>
-
-                    <div class="flex flex-wrap gap-3">
-
-                        @forelse(
-                            $item['before_photo_ids']
-                            as $photoId
-                        )
-
-                            @php
-                                $url = route(
-                                    'deposit.evidence.photo',
-                                    [
-                                        'case' => $audit->id,
-                                        'photo' => $photoId
-                                    ]
-                                );
-                            @endphp
-
-                            <a
-                                href="{{ $url }}"
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                aria-label="Lihat foto awal {{ $item['item'] }}"
-                                class="ka-photo-link"
-                            >
-                                <img
-                                    src="{{ $url }}"
-                                    class="ka-evidence-thumbnail"
-                                    loading="lazy"
-                                    alt="Foto awal {{ $item['item'] }}"
-                                />
-                            </a>
-
-                        @empty
-                            <p class="ui-caption">
-                                Tidak tersedia
-                            </p>
-                        @endforelse
-
-                    </div>
+    {{-- Rincian keputusan per barang --}}
+    <div class="min-w-0 xl:col-span-2">
+        <x-glass-card level="subtle" class="space-y-4 p-6">
+            <div class="flex flex-wrap items-center justify-between gap-3">
+                <div class="space-y-1">
+                    <h2 class="ui-heading-md">Rincian Keputusan Barang</h2>
+                    <p class="ui-body-sm">Diambil dari revisi resmi yang dikirim pengelola. Setiap potongan disertai alasan dan foto.</p>
                 </div>
-
-                {{-- FOTO CHECK-OUT --}}
-                <div class="space-y-2">
-
-                    <p class="ui-caption">
-                        Foto akhir
-                    </p>
-
-                    <div class="flex flex-wrap gap-3">
-
-                        @forelse(
-                            $item['after_photo_ids']
-                            as $photoId
-                        )
-
-                            @php
-                                $url = route(
-                                    'deposit.evidence.photo',
-                                    [
-                                        'case' => $audit->id,
-                                        'photo' => $photoId
-                                    ]
-                                );
-                            @endphp
-
-                            <a
-                                href="{{ $url }}"
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                aria-label="Lihat foto akhir {{ $item['item'] }}"
-                                class="ka-photo-link"
-                            >
-                                <img
-                                    src="{{ $url }}"
-                                    class="ka-evidence-thumbnail"
-                                    loading="lazy"
-                                    alt="Foto akhir {{ $item['item'] }}"
-                                />
-                            </a>
-
-                        @empty
-                            <p class="ui-caption">
-                                Tidak tersedia
-                            </p>
-                        @endforelse
-
-                    </div>
-                </div>
-
+                <x-glass-badge tone="danger">{{ $charged->count() }} potongan</x-glass-badge>
             </div>
-        </div>
 
-    @empty
+            <ol class="flex flex-col gap-3">
+                @forelse ($items as $item)
+                @php $isCharged = $item['decision'] === 'charged'; @endphp
+                <li>
+                    <div @class(['ui-inset space-y-3', 'ui-flag ui-tone-danger' => $isCharged])>
+                        <div class="flex flex-wrap items-start justify-between gap-3">
+                            <div class="flex min-w-0 items-start gap-3">
+                                <span @class(['ui-icon-tile ui-icon-tile-sm', 'ui-tone-danger' => $isCharged, 'ui-tone-success' => ! $isCharged])>
+                                    <span class="material-symbols-outlined" aria-hidden="true">{{ ItemIcon::for($item['item']) }}</span>
+                                </span>
+                                <div class="min-w-0">
+                                    <p class="font-semibold">{{ $item['item'] }}</p>
+                                    <p class="ui-caption">{{ StatusLabel::condition($item['initial_condition']) }} → {{ StatusLabel::condition($item['final_condition']) }}</p>
+                                </div>
+                            </div>
+                            <div class="text-right">
+                                <p @class(['ui-num font-semibold', 'ui-text-danger' => $isCharged])>{{ $isCharged ? '− ' . $rupiah($item['amount']) : 'Dibebaskan' }}</p>
+                                @if ((int) ($item['estimated_replacement_cost'] ?? 0) > 0)
+                                <p class="ui-caption">Estimasi perbaikan {{ $rupiah($item['estimated_replacement_cost']) }}</p>
+                                @endif
+                            </div>
+                        </div>
 
-        <p class="ui-caption">
-            Tidak ada temuan kondisi memburuk;
-            potongan Rp0.
-        </p>
+                        @if (! empty($item['reason']))
+                        <p class="ui-quote">“{{ $item['reason'] }}”</p>
+                        @endif
 
-    @endforelse
-</x-glass-card>
+                        @if (! empty($item['before_photo_ids']) || ! empty($item['after_photo_ids']))
+                        <ul class="ui-thumbs">
+                            @foreach ($item['before_photo_ids'] ?? [] as $id)
+                            <li style="width:6rem"><a href="{{ $photoUrl($id) }}" target="_blank" rel="noopener noreferrer" class="ui-thumb" aria-label="Lihat foto awal {{ $item['item'] }}"><img src="{{ $photoUrl($id) }}" alt="Foto awal {{ $item['item'] }}" loading="lazy"></a><span class="ui-caption">Check-in</span></li>
+                            @endforeach
+                            @foreach ($item['after_photo_ids'] ?? [] as $id)
+                            <li style="width:6rem"><a href="{{ $photoUrl($id) }}" target="_blank" rel="noopener noreferrer" class="ui-thumb" aria-label="Lihat foto akhir {{ $item['item'] }}"><img src="{{ $photoUrl($id) }}" alt="Foto akhir {{ $item['item'] }}" loading="lazy"></a><span class="ui-caption">Check-out</span></li>
+                            @endforeach
+                        </ul>
+                        @endif
+                    </div>
+                </li>
+                @empty
+                <li class="ui-inset flex items-center gap-3">
+                    <span class="material-symbols-outlined" aria-hidden="true">verified</span>
+                    <p class="ui-body-sm">Tidak ada temuan kondisi memburuk; potongan Rp 0.</p>
+                </li>
+                @endforelse
+            </ol>
+        </x-glass-card>
+    </div>
 
-{{-- ==========================================
-     RIWAYAT KEBERATAN
-     ========================================== --}}
+    {{-- Ringkasan & konfirmasi --}}
+    <div class="ui-sticky flex flex-col gap-6">
+        <x-glass-card level="subtle" class="space-y-5 p-6">
+            <div class="flex items-center justify-between gap-3">
+                <h2 class="ui-heading-md">Ringkasan</h2>
+                <x-glass-badge :status="StatusLabel::depositForTenant($audit->status)" />
+            </div>
 
-@if($dispute)
+            <div>
+                <ol class="ui-steps" aria-label="Tahap pengembalian deposit">
+                    @foreach (['Audit selesai', 'Konfirmasi Anda', 'Pencairan'] as $i => $label)
+                    <li class="ui-step" data-state="{{ $stage === 3 || $i < $stage ? 'done' : ($i === $stage ? 'current' : 'todo') }}">
+                        <span class="ui-step-dot"><span class="material-symbols-outlined" aria-hidden="true">{{ $stage === 3 || $i < $stage ? 'check' : ['fact_check', 'touch_app', 'payments'][$i] }}</span></span>
+                        {{ $label }}
+                    </li>
+                    @endforeach
+                </ol>
+            </div>
 
-    <x-glass-card
-        level="subtle"
-        class="p-6 space-y-3 mt-5"
-    >
-        <h2 class="ui-heading-md">
-            Riwayat Keberatan
-        </h2>
+            <div>
+                <dl class="ui-dl">
+                    <div><dt>Deposit awal</dt><dd class="ui-num">{{ $rupiah($version->deposit_amount) }}</dd></div>
+                    <div><dt>Total potongan</dt><dd class="ui-num ui-text-danger">&minus; {{ $rupiah($version->deduction_total) }}</dd></div>
+                </dl>
+            </div>
 
-        <p class="whitespace-pre-line">
-            {{ $dispute->reason }}
-        </p>
+            <div class="ui-highlight space-y-1">
+                <p class="ui-eyebrow">Nominal Bersih Kembali</p>
+                <p class="ui-amount">{{ $rupiah($audit->status === 'paid' ? $audit->paid_amount : $version->refund_amount) }}</p>
+                <p class="ui-caption">
+                    @if ($audit->status === 'paid')
+                    Ditransfer {{ TP::date($audit->transferred_on) }} • Ref. {{ $audit->payment_reference }}
+                    @else
+                    Ke rekening {{ $rekening ?? '(belum dicatat)' }} setelah Anda menyetujui.
+                    @endif
+                </p>
+            </div>
 
-        <p class="ui-caption">
-            Status keberatan:
-            {{ $dispute->status }}
-        </p>
-
-        @if($disputePhoto)
-            <a
-                class="ui-link"
-                href="{{ route(
-                    'deposit.dispute.photo',
-                    [
-                        'case' => $audit->id,
-                        'photo' => $disputePhoto->id
-                    ]
-                ) }}"
-                target="_blank"
-                rel="noopener noreferrer"
-            >
-                Foto yang Anda Lampirkan
-            </a>
-        @endif
-
-        @if($dispute->owner_response)
-            <p class="whitespace-pre-line">
-                Tanggapan Owner:
-                {{ $dispute->owner_response }}
-            </p>
-        @endif
-
-    </x-glass-card>
-
-@endif
-
-{{-- ==========================================
-     KONFIRMASI PENGHUNI
-     ========================================== --}}
-
-@if($audit->status === 'awaiting_tenant')
-
-    <x-glass-card
-        level="subtle"
-        class="p-6 space-y-5 mt-5"
-    >
-
-        <h2 class="ui-heading-md">
-            Konfirmasi Anda
-        </h2>
-
-        {{-- PERSETUJUAN --}}
-        <form
-            method="POST"
-            action="{{ route(
-                'deposit.tenant.approve',
-                ['case' => $audit->id]
-            ) }}"
-            class="space-y-3"
-            data-submit-once
-        >
-            @csrf
-
-            <label class="flex gap-3 items-start">
-
-                <input
-                    type="checkbox"
-                    name="confirm"
-                    value="1"
-                    required
-                    class="mt-1"
-                />
-
-                <span>
-                    Saya sudah meninjau seluruh rincian
-                    dan menyetujui nominal pengembalian
-                    {{ $rupiah($version->refund_amount) }}.
-                </span>
-
-            </label>
-
-            <x-glass-button
-                type="submit"
-                variant="primary"
-                :block="false"
-            >
-                Setuju Nominal Pengembalian
-            </x-glass-button>
-
-        </form>
-
-        <hr class="opacity-30" />
-
-        {{-- PENGAJUAN KEBERATAN --}}
-        <form
-            method="POST"
-            action="{{ route(
-                'deposit.tenant.dispute',
-                ['case' => $audit->id]
-            ) }}"
-            enctype="multipart/form-data"
-            class="ka-deposit-dispute-form space-y-3"
-            data-submit-once
-        >
-            @csrf
-
-            {{-- LABEL ALASAN --}}
-            <label
-                class="block font-medium"
-                for="reason"
-            >
-                Alasan keberatan
-                (minimal 10 karakter)
-            </label>
-
-            {{-- TEXTAREA SUDAH DIPERBAIKI --}}
-            <textarea
-                id="reason"
-                name="reason"
-                rows="4"
-                minlength="10"
-                maxlength="3000"
-                required
-                class="ka-dispute-reason"
-                placeholder="Jelaskan item atau nominal yang tidak sesuai dan alasan Anda..."
-            >{{ old('reason') }}</textarea>
-
-            {{-- UPLOAD FOTO --}}
-            <label
-                class="block font-medium"
-                for="photo"
-            >
-                Foto pendukung
-                (opsional; JPG/PNG/WebP, maksimal 3 MB)
-            </label>
-
-            <input
-                id="photo"
-                name="photo"
-                type="file"
-                accept="image/jpeg,image/png,image/webp"
-                class="block w-full"
-            />
-
-            {{-- SUBMIT KEBERATAN --}}
-            <x-glass-button
-                type="submit"
-                variant="secondary"
-                :block="false"
-            >
+            @if ($audit->status === 'awaiting_tenant')
+            <form method="POST" action="{{ route('deposit.tenant.approve', ['case' => $audit->id]) }}" class="flex flex-col gap-3" data-submit-once>
+                @csrf
+                <label class="flex items-start gap-3 text-sm">
+                    <input type="checkbox" name="confirm" value="1" required class="mt-1">
+                    <span>Saya sudah meninjau seluruh rincian dan menyetujui nominal pengembalian {{ $rupiah($version->refund_amount) }}.</span>
+                </label>
+                <x-glass-button type="submit" variant="primary">
+                    <span class="material-symbols-outlined" aria-hidden="true">check_circle</span>
+                    Setuju &amp; Cairkan {{ $rupiah($version->refund_amount) }}
+                </x-glass-button>
+            </form>
+            <x-glass-button href="#keberatan" variant="secondary">
+                <span class="material-symbols-outlined" aria-hidden="true">gavel</span>
                 Ajukan Keberatan
             </x-glass-button>
-
-        </form>
-
-    </x-glass-card>
-
-{{-- ==========================================
-     DEPOSIT SUDAH DICATAT
-     ========================================== --}}
-
-@elseif($audit->status === 'paid')
-
-    <x-glass-card
-        level="subtle"
-        class="p-6 space-y-2 mt-5"
-    >
-        <h2 class="ui-heading-md">
-            Pengembalian Dicatat oleh Owner
-        </h2>
-
-        <p>
-            Nominal:
-            {{ $rupiah($audit->paid_amount) }}
-            · Referensi:
-            {{ $audit->payment_reference }}
-        </p>
-
-        <p class="ui-caption">
-            Pencatatan manual, bukan konfirmasi
-            otomatis dari bank.
-            Periksa rekening Anda.
-        </p>
-
-    </x-glass-card>
-
-@endif
-
-{{-- ==========================================
-     KEMBALI KE DAFTAR DEPOSIT
-     ========================================== --}}
-
-<div class="mt-6">
-
-    <x-glass-button
-        :href="route('deposit.tenant.index')"
-        variant="secondary"
-        :block="false"
-    >
-        Kembali ke Daftar Deposit
-    </x-glass-button>
-
+            @elseif ($audit->status === 'approved')
+            <p class="ui-body-sm">Persetujuan Anda tercatat. Pengelola akan mentransfer dan mencatat pengembalian.</p>
+            @elseif ($audit->status === 'disputed')
+            <p class="ui-body-sm">Keberatan Anda sedang ditinjau. Rincian revisi akan muncul di sini setelah ditanggapi.</p>
+            @endif
+        </x-glass-card>
+    </div>
 </div>
 
+{{-- Keberatan --}}
+@if ($audit->status === 'awaiting_tenant')
+<x-glass-card level="subtle" id="keberatan" class="space-y-4 p-6">
+    <div class="space-y-1">
+        <h2 class="ui-heading-md">Ajukan Keberatan</h2>
+        <p class="ui-body-sm">Jelaskan item atau nominal yang tidak sesuai. Pengelola wajib menanggapi sebelum mengirim rincian revisi.</p>
+    </div>
+    <form method="POST" action="{{ route('deposit.tenant.dispute', ['case' => $audit->id]) }}" enctype="multipart/form-data" class="ui-modal-form" data-submit-once>
+        @csrf
+        <x-glass-textarea label="Alasan keberatan" id="reason" name="reason" rows="4" minlength="10" maxlength="3000" required
+            hint="Minimal 10 karakter." placeholder="Contoh: kaki meja sudah goyang sejak awal masuk, terlihat pada foto check-in..." />
+        <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <label class="ui-btn ui-btn-secondary ui-upload">
+                <span class="material-symbols-outlined" aria-hidden="true">add_a_photo</span>
+                <span class="ui-upload-name" data-upload-name="Lampirkan Foto (opsional)">Lampirkan Foto (opsional)</span>
+                <input id="photo" name="photo" type="file" accept="image/jpeg,image/png,image/webp" aria-label="Foto pendukung keberatan">
+            </label>
+            <x-glass-button type="submit" variant="danger" :block="false">
+                <span class="material-symbols-outlined" aria-hidden="true">send</span>
+                Kirim Keberatan
+            </x-glass-button>
+        </div>
+    </form>
+</x-glass-card>
+@endif
+
+@if ($dispute)
+<x-glass-card level="subtle" class="space-y-3 p-6">
+    <div class="flex flex-wrap items-center justify-between gap-3">
+        <h2 class="ui-heading-md">Riwayat Keberatan — Revisi {{ $dispute->revision_no }}</h2>
+        <x-glass-badge :status="$dispute->status === 'open' ? 'Dalam Diskusi' : 'Disetujui'">{{ $dispute->status === 'open' ? 'Menunggu tanggapan' : 'Sudah ditanggapi' }}</x-glass-badge>
+    </div>
+    <p class="ui-quote whitespace-pre-line">“{{ $dispute->reason }}”</p>
+    @if ($disputePhoto)
+    @php $dp = route('deposit.dispute.photo', ['case' => $audit->id, 'photo' => $disputePhoto->id]); @endphp
+    <a href="{{ $dp }}" target="_blank" rel="noopener noreferrer" class="ui-thumb" style="width:9rem"><img src="{{ $dp }}" alt="Foto yang Anda lampirkan" loading="lazy"></a>
+    @endif
+    @if ($dispute->owner_response)
+    <div class="ui-inset space-y-1">
+        <p class="ui-eyebrow">Tanggapan Pengelola</p>
+        <p class="ui-body-sm whitespace-pre-line">{{ $dispute->owner_response }}</p>
+    </div>
+    @endif
+</x-glass-card>
+@endif
 @endsection

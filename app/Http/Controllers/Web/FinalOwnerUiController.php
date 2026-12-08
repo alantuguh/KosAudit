@@ -18,7 +18,7 @@ final class FinalOwnerUiController extends Controller
     {
         abort_unless($request->user()?->isOwner() ?? false, 403);
         return view('final-ui.owner.dashboard', [
-            'summary' => $data->ownerSummary((int) $request->user()->id),
+            'dash' => $data->ownerDashboard((int) $request->user()->id),
         ]);
     }
 
@@ -32,9 +32,11 @@ final class FinalOwnerUiController extends Controller
                 ->orWhere('email', 'like', "%{$search}%")
                 ->orWhere('phone', 'like', "%{$search}%")))
             ->orderBy('name')
-            ->paginate(15)->withQueryString();
+            ->limit(500)
+            ->get();
+        // Tabel klasik memakai pencarian & paging di sisi browser.
         $contracts = $data->ownerTenantRentals((int) $request->user()->id,
-            $tenants->getCollection()->pluck('id'));
+            $tenants->pluck('id'));
         return view('final-ui.owner.tenants', compact('tenants', 'contracts', 'search'));
     }
 
@@ -42,11 +44,11 @@ final class FinalOwnerUiController extends Controller
     {
         abort_unless($request->user()?->isOwner() ?? false, 403);
         $search = trim((string) $request->query('search', ''));
-        $rentals = $data->ownerRentals((int) $request->user()->id, $search);
+        $rentals = $data->ownerRentalList((int) $request->user()->id, $search);
         $tenants = User::tenants()->orderBy('name')->get(['id', 'name']);
         // Mengizinkan pemilihan kamar untuk periode mendatang; backend memvalidasi benturan.
-        $rooms = DB::table('rooms')->orderBy('room_number')
-            ->get(['id', 'room_number', 'status']);
+        $rooms = DB::table('rooms')->whereNull('deleted_at')->orderBy('room_number')
+            ->get(['id', 'room_number', 'status', 'type', 'monthly_price']);
         return view('final-ui.owner.rentals', compact('rentals', 'tenants', 'rooms', 'search'));
     }
 }

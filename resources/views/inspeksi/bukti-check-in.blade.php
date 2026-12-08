@@ -4,171 +4,135 @@
 
 @section('content')
 @php
-    $formatDate = fn ($date) => $date
-        ? \Carbon\Carbon::parse($date)->locale('id')->translatedFormat('d F Y H:i')
-        : '—';
+    use App\Support\ItemIcon;
+    use App\Support\StatusLabel;
 
-    $conditionLabels = [
-        'baik' => 'Baik',
-        'lecet' => 'Lecet',
-        'rusak' => 'Rusak',
-        'tidak_ada' => 'Tidak Ada',
-    ];
+    $fmt = fn ($d) => $d ? \Carbon\Carbon::parse($d)->timezone('Asia/Jakarta')->locale('id')->translatedFormat('d M Y H:i') : '—';
+    $totalPhotos = $inspection->items->sum(fn ($i) => $i->photos->count());
+    $withPhotos = $inspection->items->filter(fn ($i) => $i->photos->isNotEmpty())->count();
 @endphp
 
-<x-glass-page-header
-    eyebrow="Tahap 8E • Dokumentasi"
-    title="Foto Bukti Check-in"
-    description="Tambahkan dokumentasi foto untuk inspeksi yang telah selesai, tanpa mengubah kondisi awal barang." />
-
 @if (session('evidence_success'))
-    <x-glass-alert type="success" title="Berhasil">
-        {{ session('evidence_success') }}
-    </x-glass-alert>
+<x-glass-alert type="success">{{ session('evidence_success') }}</x-glass-alert>
 @endif
 
-@error('photo')
-    <div class="ui-inset p-4 mb-4" role="alert">
-        <p class="text-sm text-red-600 dark:text-red-300">{{ $message }}</p>
-    </div>
-@enderror
+<x-glass-page-header
+    :title="'Bukti Check-in Kamar ' . $room->room_number"
+    :description="'Penghuni: ' . $tenant->name . ' • Final ' . $fmt($inspection->completed_at) . ' • ' . $rental->rental_code">
+    <x-slot:breadcrumb>
+        <a href="{{ route('kamar.show', $room->room_number) }}">Kamar {{ $room->room_number }}</a>
+        <span class="material-symbols-outlined" aria-hidden="true">chevron_right</span>
+        <a href="{{ route('inspeksi.index') }}">Daftar Inspeksi</a>
+        <span class="material-symbols-outlined" aria-hidden="true">chevron_right</span>
+        <span aria-current="page">Bukti Check-in</span>
+    </x-slot:breadcrumb>
 
-<x-glass-card level="subtle" class="p-6 space-y-4">
-    <h2 class="ui-heading-md">Ringkasan Pemeriksaan</h2>
+    <x-slot:actions>
+        <x-glass-button :href="route('inspeksi.bast', ['inspection' => $inspection->id])" variant="secondary" :block="false" target="_blank">
+            <span class="material-symbols-outlined" aria-hidden="true">description</span>
+            Cetak BAST
+        </x-glass-button>
+        <x-glass-button :href="route('inspeksi.index')" variant="primary" :block="false">
+            <span class="material-symbols-outlined" aria-hidden="true">arrow_back</span>
+            Daftar Inspeksi
+        </x-glass-button>
+    </x-slot:actions>
+</x-glass-page-header>
 
-    <dl class="ui-dl">
-        <div><dt>Inspeksi</dt><dd class="ui-num">#{{ $inspection->id }} • Check-in selesai</dd></div>
-        <div><dt>Kode Kontrak</dt><dd class="ui-num">{{ $rental->rental_code }}</dd></div>
-        <div><dt>Penghuni</dt><dd>{{ $tenant->name }}</dd></div>
-        <div><dt>Kamar</dt><dd>{{ $room->room_number }}</dd></div>
-        <div><dt>Final Check-in</dt><dd>{{ $formatDate($inspection->completed_at) }}</dd></div>
-        <div><dt>Item Diperiksa</dt><dd>{{ $inspection->items->count() }} jenis</dd></div>
-    </dl>
+<section aria-label="Ringkasan bukti" class="grid grid-cols-2 gap-4 lg:grid-cols-3 xl:gap-6">
+    <x-glass-stat-card label="Item Diperiksa" :value="$inspection->items->count()" unit="Item" icon="checklist" tone="brand" subtitle="Snapshot kondisi awal" />
+    <x-glass-stat-card label="Item Berfoto" :value="$withPhotos" :unit="'/ ' . $inspection->items->count()" icon="photo_camera" tone="info" subtitle="Minimal 1 foto per item" />
+    <x-glass-stat-card label="Total Foto" :value="$totalPhotos" unit="Foto" icon="photo_library" tone="success" subtitle="Tersimpan privat" class="col-span-2 lg:col-span-1" />
+</section>
 
-    <div class="ui-inset p-4 space-y-2" role="note">
-        <p class="font-semibold text-sm">Bukti tambahan setelah final</p>
-        <p class="ui-caption">
-            Foto di halaman ini ditambahkan setelah hasil Check-in diselesaikan.
-            Waktu unggah masing-masing foto dicatat secara terpisah; foto ini
-            tidak dianggap sebagai bukti yang sudah ada pada saat pemeriksaan final.
-            Kondisi, catatan, dan waktu final inspeksi tidak dapat diedit di halaman ini.
-        </p>
-    </div>
-</x-glass-card>
+<x-glass-alert type="info">
+    Foto di halaman ini ditambahkan setelah Check-in final. Waktu unggah setiap foto dicatat terpisah; kondisi, catatan, dan waktu final inspeksi tidak dapat diubah.
+</x-glass-alert>
 
-<div class="mt-6 space-y-4">
-    <h2 class="ui-heading-md">Dokumentasi per Item</h2>
-
+<ol class="flex flex-col gap-4" aria-label="Dokumentasi per item">
     @forelse ($inspection->items as $item)
-        @php
-            $photoCount = $item->photos->count();
-            $canUpload = $photoCount < $maxPhotosPerItem;
-        @endphp
-
-        <x-glass-card level="subtle" class="p-6 space-y-4">
-            <div class="flex flex-wrap items-start justify-between gap-3">
-                <div class="space-y-1">
-                    <h3 class="font-semibold">
-                        {{ $item->sort_order }}. {{ $item->item_name_snapshot }}
-                    </h3>
-                    <p class="ui-caption">
-                        Jumlah saat Check-in: {{ $item->quantity_snapshot }} •
-                        Kondisi: {{ $conditionLabels[$item->condition] ?? $item->condition ?? 'Tidak tercatat' }}
-                    </p>
-                    @if ($item->notes)
-                        <p class="text-sm">Catatan: {{ $item->notes }}</p>
-                    @endif
+    @php
+        $photoCount = $item->photos->count();
+        $canUpload = $photoCount < $maxPhotosPerItem;
+    @endphp
+    <li>
+        <x-glass-card level="subtle" class="space-y-4 p-5 sm:p-6">
+            <div class="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
+                <div class="flex min-w-0 items-start gap-4">
+                    <span class="ui-icon-tile ui-tone-brand">
+                        <span class="material-symbols-outlined" aria-hidden="true">{{ ItemIcon::for($item->item_name_snapshot) }}</span>
+                    </span>
+                    <div class="min-w-0 space-y-1">
+                        <div class="flex flex-wrap items-center gap-2">
+                            <x-glass-badge tone="neutral">{{ ItemIcon::code($item->sort_order) }}</x-glass-badge>
+                            <h2 class="text-sm font-semibold">{{ $item->item_name_snapshot }}</h2>
+                        </div>
+                        <p class="ui-body-sm">Jumlah {{ $item->quantity_snapshot }}{{ $item->notes ? ' • ' . $item->notes : '' }}</p>
+                    </div>
                 </div>
-                <span class="ui-caption ui-num">{{ $photoCount }}/{{ $maxPhotosPerItem }} foto</span>
+
+                <div class="flex items-center gap-2">
+                    <x-glass-badge :status="StatusLabel::condition($item->condition)" />
+                    <span class="ui-caption ui-num">{{ $photoCount }}/{{ $maxPhotosPerItem }} foto</span>
+                </div>
             </div>
 
-            @if ($photoCount)
-                <ul class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3" aria-label="Foto bukti {{ $item->item_name_snapshot }}">
-                    @foreach ($item->photos as $photo)
-                        <li class="ui-inset p-2 space-y-2">
-                            <a
-                                href="{{ route('inspeksi.evidence.image', ['inspection' => $inspection->id, 'photo' => $photo->id]) }}"
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                class="block"
+            <div class="ui-inset flex flex-col gap-3 md:flex-row md:items-center">
+                <div class="min-w-0 flex-1">
+                    @if ($photoCount)
+                    <ul class="ui-thumbs" aria-label="Foto bukti {{ $item->item_name_snapshot }}">
+                        @foreach ($item->photos as $photo)
+                        @php $src = route('inspeksi.evidence.image', ['inspection' => $inspection->id, 'photo' => $photo->id]); @endphp
+                        <li>
+                            <a href="{{ $src }}" target="_blank" rel="noopener noreferrer" class="ui-thumb"
                                 aria-label="Lihat foto bukti {{ $item->item_name_snapshot }} nomor {{ $loop->iteration }}">
-                                <img
-                                    src="{{ route('inspeksi.evidence.image', ['inspection' => $inspection->id, 'photo' => $photo->id]) }}"
-                                    alt="Bukti {{ $item->item_name_snapshot }} nomor {{ $loop->iteration }}"
-                                    loading="lazy"
-                                    decoding="async"
-                                    class="w-full h-32 object-cover rounded-lg border border-white/20">
+                                <img src="{{ $src }}" alt="Bukti {{ $item->item_name_snapshot }} nomor {{ $loop->iteration }}" loading="lazy" decoding="async">
                             </a>
-                            <p class="ui-caption">Diunggah: {{ $formatDate($photo->created_at) }}</p>
+                            <span class="ui-caption">{{ $fmt($photo->created_at) }}</span>
                         </li>
-                    @endforeach
-                </ul>
-            @else
-                <p class="ui-caption">Belum ada foto bukti tambahan untuk item ini.</p>
-            @endif
+                        @endforeach
+                    </ul>
+                    @else
+                    <p class="ui-body-sm">Belum ada foto bukti untuk item ini.</p>
+                    @endif
+                </div>
 
-            @if ($canUpload)
-                <form
-                    method="POST"
-                    action="{{ route('inspeksi.evidence.upload', ['inspection' => $inspection->id, 'item' => $item->id]) }}"
-                    enctype="multipart/form-data"
-                    class="flex flex-col sm:flex-row sm:items-end gap-3"
-                    data-submit-once>
+                @if ($canUpload)
+                <form method="POST" enctype="multipart/form-data" class="shrink-0" data-auto-upload
+                    action="{{ route('inspeksi.evidence.upload', ['inspection' => $inspection->id, 'item' => $item->id]) }}">
                     @csrf
-                    <div class="flex-1 min-w-0 space-y-2">
-                        <label for="evidence-file-{{ $item->id }}" class="block text-sm font-medium">
-                            Pilih satu foto (JPG / PNG / WebP, maks. 3 MB)
-                        </label>
-                        <input
-                            id="evidence-file-{{ $item->id }}"
-                            type="file"
-                            name="photo"
-                            accept="image/jpeg,image/png,image/webp"
-                            required
-                            class="checkin-evidence-input w-full rounded-xl border border-white/20 p-3 text-sm">
-                    </div>
-                    <x-glass-button type="submit" variant="primary" :block="false">
-                        <span class="material-symbols-outlined" aria-hidden="true">upload</span>
-                        Unggah Foto
-                    </x-glass-button>
+                    <label class="ui-btn ui-btn-secondary ui-upload">
+                        <span class="material-symbols-outlined" aria-hidden="true">add_a_photo</span>
+                        <span class="ui-upload-name">Unggah Foto</span>
+                        <input type="file" name="photo" accept="image/jpeg,image/png,image/webp" required aria-label="Foto bukti {{ $item->item_name_snapshot }}">
+                    </label>
                 </form>
-            @else
-                <p class="ui-caption">Batas {{ $maxPhotosPerItem }} foto untuk item ini sudah tercapai.</p>
-            @endif
+                @else
+                <x-glass-badge tone="neutral">Batas foto tercapai</x-glass-badge>
+                @endif
+            </div>
         </x-glass-card>
+    </li>
     @empty
-        <x-glass-card level="subtle" class="p-6">
-            <p class="ui-caption">Belum ada snapshot inventaris pada inspeksi ini.</p>
-        </x-glass-card>
+    <x-glass-empty-state icon="inventory_2" title="Belum ada snapshot inventaris">Inspeksi ini tidak memiliki item.</x-glass-empty-state>
     @endforelse
-</div>
+</ol>
 
-<div class="mt-6">
-    <x-glass-button :href="url('/sewa')" variant="secondary" :block="false">
-        <span class="material-symbols-outlined" aria-hidden="true">arrow_back</span>
-        Kembali ke Kontrak
-    </x-glass-button>
-</div>
+<p class="ui-caption">Format JPG / PNG / WebP, maksimal 3 MB per foto, {{ $maxPhotosPerItem }} foto per item.</p>
 @endsection
 
-@push('styles')
-<style>
-    .checkin-evidence-input {
-        background: #ffffff !important;
-        color: #1f2937 !important;
-    }
-    .checkin-evidence-input::file-selector-button {
-        margin-right: 12px;
-        padding: 6px 10px;
-        border: 1px solid #b9c7bc;
-        border-radius: 8px;
-        background: #eef3ef;
-        color: #234734;
-        cursor: pointer;
-    }
-    .checkin-evidence-input:focus-visible {
-        outline: 2px solid #86b99a;
-        outline-offset: 2px;
-    }
-</style>
+@push('scripts')
+<script>
+    // Kirim otomatis setelah foto dipilih.
+    document.addEventListener('change', (event) => {
+        const form = event.target.closest('form[data-auto-upload]');
+        if (!form || !event.target.files?.length) {
+            return;
+        }
+
+        form.querySelector('.ui-upload-name')?.replaceChildren('Mengunggah…');
+        form.querySelector('.ui-upload')?.classList.add('is-busy');
+        form.submit();
+    });
+</script>
 @endpush

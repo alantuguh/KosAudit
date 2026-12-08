@@ -28,6 +28,9 @@ class User extends Authenticatable
         'name',
         'email',
         'phone',
+        'bank_name',
+        'bank_account_number',
+        'bank_account_holder',
         'role',
         'password',
     ];
@@ -118,6 +121,21 @@ class User extends Authenticatable
     public function isActivated(): bool
     {
         return $this->activated_at !== null;
+    }
+
+    /**
+     * Rekening pengembalian deposit dalam bentuk tersamar,
+     * contoh "BCA •••• 6789". Null bila belum dicatat.
+     */
+    public function maskedBankAccount(): ?string
+    {
+        $number = preg_replace('/\D+/', '', (string) $this->bank_account_number);
+
+        if ($number === '' || blank($this->bank_name)) {
+            return null;
+        }
+
+        return trim($this->bank_name) . ' •••• ' . substr($number, -4);
     }
 
     // --------------------------------------------------

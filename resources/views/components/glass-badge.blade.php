@@ -24,11 +24,29 @@ if ($tone === null) {
         'check-in' => 'success',
         'disetujui penghuni' => 'success',
         'selesai inspeksi' => 'success',
+        'aktif' => 'success',
+        'final' => 'success',
+        'tercatat' => 'success',
+        'selesai' => 'success',
 
         // Informasi / netral-positif
         'kosong' => 'info',
         'siap huni' => 'info',
         'deposit dikembalikan' => 'info',
+        'terjadwal' => 'info',
+        'check-out selesai' => 'info',
+        'siap komparasi' => 'info',
+        'siap audit deposit' => 'info',
+
+        // Proses berjalan
+        'menunggu persetujuan' => 'warning',
+        'menunggu aktivasi' => 'warning',
+        'draft' => 'warning',
+        'draft check-out' => 'warning',
+        'menunggu persetujuan anda' => 'warning',
+        'draf' => 'warning',
+        'perlu tindakan' => 'warning',
+        'penyelesaian deposit' => 'warning',
 
         // Perlu perhatian
         'check-out' => 'warning',

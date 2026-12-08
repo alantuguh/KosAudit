@@ -16,6 +16,9 @@ use App\Http\Controllers\Web\TenantActivationController;
 use App\Http\Controllers\Web\TenantDashboardController;
 use App\Http\Controllers\Web\TenantInvitationController;
 use App\Http\Controllers\Web\WorkspaceController;
+use App\Http\Controllers\Web\BastController;
+use App\Http\Controllers\Web\SearchController;
+use App\Http\Controllers\Web\TenantBankAccountController;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
@@ -52,6 +55,10 @@ if (app()->environment('local')) {
 |--------------------------------------------------------------------------
 */
 Route::middleware('auth')->group(function () {
+    // Shell: pencarian global & pusat bantuan (Owner dan Penghuni).
+    Route::get('/cari', SearchController::class)->name('search');
+    Route::get('/bantuan', \App\Http\Controllers\Web\HelpController::class)->name('help');
+
     Route::get('/deposit/kasus/{case}/bukti/{photo}',
         [DepositEvidenceController::class, 'inspectionPhoto'])
         ->name('deposit.evidence.photo');
@@ -79,6 +86,9 @@ Route::middleware(['auth', 'role:owner'])->group(function () {
         [TenantInvitationController::class, 'resend'])
         ->middleware('throttle:10,1')
         ->name('penghuni.invitation.resend');
+    Route::post('/penghuni/{tenant}/rekening', [TenantBankAccountController::class, 'updateForTenant'])
+        ->whereNumber('tenant')
+        ->name('penghuni.bank.update');
 
     // Kontrak sewa.
     Route::get('/sewa', [\App\Http\Controllers\Web\FinalOwnerUiController::class, 'rentals'])->name('sewa.index');
@@ -112,6 +122,8 @@ Route::middleware(['auth', 'role:owner'])->group(function () {
         ->name('inspeksi.evidence.upload');
     Route::get('/inspeksi/{inspection}/bukti/foto/{photo}', [InspectionEvidenceController::class, 'image'])
         ->name('inspeksi.evidence.image');
+    Route::get('/inspeksi/{inspection}/bast', [BastController::class, 'owner'])
+        ->name('inspeksi.bast');
 
     // Tahap 8: Daftar inspeksi (hanya kontrak milik Owner saat ini).
 
@@ -222,7 +234,9 @@ Route::get('/inspeksi', function () {
         ])
 
         ->orderByDesc('r.id')
-        ->paginate(15);
+        // Tabel klasik: pencarian, filter, dan paging dilakukan di browser.
+        ->limit(500)
+        ->get();
 
     return view(
         'inspeksi.index',
@@ -282,6 +296,13 @@ Route::middleware(['auth', 'role:tenant'])->group(function () {
         ->name('mobile.kondisi');
     Route::get('/m/deposit', [\App\Http\Controllers\Web\FinalTenantPortalController::class, 'deposit'])
         ->name('mobile.deposit');
+
+    // Rekening pengembalian deposit & dokumen BAST milik penghuni.
+    Route::post('/portal-penghuni/rekening', [TenantBankAccountController::class, 'updateOwn'])
+        ->middleware('throttle:10,1')
+        ->name('portal.bank.update');
+    Route::get('/portal-penghuni/bast', [BastController::class, 'tenant'])
+        ->name('portal.bast');
 
     // Tahap 11B/11C: rincian, persetujuan, dan keberatan deposit.
     Route::get('/portal-penghuni/deposit', [DepositTenantController::class, 'index'])

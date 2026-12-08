@@ -92,8 +92,9 @@ final class FinalUiSyncTest extends TestCase
     {
         $owner = $this->person(UserRole::Owner);
         $this->actingAs($owner)->get(route('dashboard'))->assertOk()
-            ->assertSee('Aktivitas Inspeksi Terbaru')
-            ->assertSee('Perlu Tindakan')
+            // Tampilan klasik: tabel "Aktivitas Terbaru" + kartu "Keberatan Penghuni".
+            ->assertSee('Aktivitas Terbaru')
+            ->assertSee('Keberatan Penghuni')
             ->assertDontSee('Dinda Kirana')
             ->assertDontSee('Melisa Putri');
     }

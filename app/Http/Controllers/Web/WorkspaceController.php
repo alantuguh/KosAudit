@@ -86,6 +86,16 @@ class WorkspaceController extends Controller
 
     public function rooms(): View
     {
+        // Penghuni kamar saat ini: kontrak Aktif, bila tidak ada kontrak Terjadwal terdekat.
+        $occupants = \Illuminate\Support\Facades\DB::table('rentals as r')
+            ->join('users as u', 'u.id', '=', 'r.tenant_id')
+            ->whereIn('r.status', ['active', 'scheduled'])
+            ->orderByRaw("CASE r.status WHEN 'active' THEN 0 ELSE 1 END")
+            ->orderBy('r.start_date')
+            ->get(['r.room_id', 'r.status', 'r.rental_code', 'r.start_date', 'u.name'])
+            ->unique('room_id')
+            ->keyBy('room_id');
+
         $rooms = Room::query()
             ->with('masterItems')
             ->orderBy('room_number')
@@ -98,8 +108,12 @@ class WorkspaceController extends Controller
                 'Kapasitas standar',
                 'Rp ' . number_format($room->monthly_price, 0, ',', '.'),
                 $room->masterItems->pluck('name')->implode(', ') ?: 'Belum ada item terdaftar',
-                '- (Belum Ada)',
-                'Belum ada kontrak sewa',
+                ($o = $occupants->get($room->id)) ? $o->name : '- (Belum Ada)',
+                $o
+                    ? ($o->status === 'active'
+                        ? 'Aktif • ' . $o->rental_code
+                        : 'Mulai ' . \Carbon\Carbon::parse($o->start_date)->locale('id')->translatedFormat('d M Y'))
+                    : 'Belum ada kontrak sewa',
                 match ($room->status) {
                     RoomStatus::Available => 'Kosong (Siap Huni)',
                     RoomStatus::Occupied => 'Terisi',
@@ -266,12 +280,6 @@ class WorkspaceController extends Controller
     /** Mengubah nilai tipe kamar menjadi label tampilan. */
     private function roomTypeLabel(string|\BackedEnum|null $type): string
     {
-        $value = $type instanceof \BackedEnum ? $type->value : $type;
-
-        return match (strtolower((string) $value)) {
-            'ac' => 'AC',
-            'non_ac', 'non-ac' => 'Non-AC',
-            default => \Illuminate\Support\Str::headline((string) $value),
-        };
+        return \App\Support\StatusLabel::roomType($type);
     }
 }

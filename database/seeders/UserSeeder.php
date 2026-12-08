@@ -11,7 +11,7 @@ class UserSeeder extends Seeder
     public function run(): void
     {
         // Password di-hash otomatis oleh cast 'hashed' di model User.
-        User::updateOrCreate(
+        $owner = User::updateOrCreate(
             ['email' => 'owner@kosaudit.test'],
             [
                 'name' => 'Pemilik Kos',
@@ -22,7 +22,7 @@ class UserSeeder extends Seeder
             ],
         );
 
-        User::updateOrCreate(
+        $tenant = User::updateOrCreate(
             ['email' => 'tenant@kosaudit.test'],
             [
                 'name' => 'Budi Penghuni',
@@ -32,5 +32,13 @@ class UserSeeder extends Seeder
                 'email_verified_at' => now(),
             ],
         );
+
+        // Akun demo langsung aktif agar bisa login setelah migrate:fresh --seed.
+        // (activated_at sengaja tidak fillable, jadi diisi lewat forceFill.)
+        foreach ([$owner, $tenant] as $user) {
+            if ($user->activated_at === null) {
+                $user->forceFill(['activated_at' => now()])->save();
+            }
+        }
     }
 }

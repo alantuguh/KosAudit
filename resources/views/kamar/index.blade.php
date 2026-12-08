@@ -64,10 +64,10 @@ $itemsError = $errors->first('items') ?: $errors->first('items.*');
 
 {{-- Ringkasan --}}
 <section aria-label="Ringkasan kamar" class="grid grid-cols-2 gap-4 xl:grid-cols-4 xl:gap-6">
-    <x-glass-stat-card label="Total Kamar" :value="$roomSummary['total']" unit="Unit" tone="brand" subtitle="Terdaftar di sistem" />
-    <x-glass-stat-card label="Terisi" :value="$roomSummary['occupied']" unit="Kamar" tone="success" :subtitle="'Okupansi ' . $okupansi . '%'" />
-    <x-glass-stat-card label="Kosong" :value="$roomSummary['available']" unit="Unit" tone="info" subtitle="Siap disewakan" />
-    <x-glass-stat-card label="Butuh Perbaikan" :value="$roomSummary['repair']" unit="Kamar" tone="warning" subtitle="Belum bisa disewakan" />
+    <x-glass-stat-card label="Total Kamar" :value="$roomSummary['total']" unit="Unit" icon="apartment" tone="brand" subtitle="Terdaftar di sistem" />
+    <x-glass-stat-card label="Terisi" :value="$roomSummary['occupied']" unit="Kamar" icon="bed" tone="brand" :subtitle="'Okupansi ' . $okupansi . '%'" />
+    <x-glass-stat-card label="Kosong" :value="$roomSummary['available']" unit="Unit" icon="meeting_room" tone="info" subtitle="Siap disewakan" />
+    <x-glass-stat-card label="Butuh Perbaikan" :value="$roomSummary['repair']" unit="Kamar" icon="construction" tone="warning" subtitle="Belum bisa disewakan" />
 </section>
 
 @if ($rows->isEmpty())

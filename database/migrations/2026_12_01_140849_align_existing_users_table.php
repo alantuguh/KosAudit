@@ -1,19 +1,29 @@
-
 <?php
 
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
 
+/**
+ * Menyelaraskan tabel users lama (hasil import kosaudit.sql) dengan skema terbaru.
+ * Setiap langkah dicek lebih dulu agar aman pada database baru (migrate:fresh)
+ * yang tabel users-nya sudah dibuat lengkap oleh migration 0001_01_01_000000.
+ */
 return new class extends Migration
 {
     public function up(): void
     {
-        Schema::table('users', function (Blueprint $table) {
+        $hasPhone = Schema::hasColumn('users', 'phone');
+        $hasDeletedAt = Schema::hasColumn('users', 'deleted_at');
+        $hasRoleIndex = $this->hasRoleIndex();
+
+        Schema::table('users', function (Blueprint $table) use ($hasPhone, $hasDeletedAt, $hasRoleIndex) {
             // Nomor telepon pengguna
-            $table->string('phone', 20)
-                ->nullable()
-                ->after('email');
+            if (! $hasPhone) {
+                $table->string('phone', 20)
+                    ->nullable()
+                    ->after('email');
+            }
 
             // Ubah ENUM menjadi VARCHAR
             $table->string('role', 20)
@@ -21,22 +31,30 @@ return new class extends Migration
                 ->change();
 
             // Tambahkan index role
-            $table->index('role', 'users_role_index');
+            if (! $hasRoleIndex) {
+                $table->index('role', 'users_role_index');
+            }
 
             // Tambahkan soft delete
-            $table->softDeletes();
+            if (! $hasDeletedAt) {
+                $table->softDeletes();
+            }
         });
     }
 
     public function down(): void
     {
-        Schema::table('users', function (Blueprint $table) {
-            $table->dropIndex('users_role_index');
-            $table->dropColumn(['phone', 'deleted_at']);
+        // Tidak dibalik: kolom ini juga bagian dari skema dasar users.
+    }
 
-            $table->enum('role', ['owner', 'tenant'])
-                ->default('tenant')
-                ->change();
-        });
+    private function hasRoleIndex(): bool
+    {
+        foreach (Schema::getIndexes('users') as $index) {
+            if ($index['columns'] === ['role']) {
+                return true;
+            }
+        }
+
+        return false;
     }
 };

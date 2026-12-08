@@ -1,60 +1,215 @@
 @extends('layouts.glass')
+
 @section('title', 'Kontrak Sewa')
+
 @section('content')
-@include('final-ui.styles')
-<div class="fi space-y-5">
-    <x-glass-page-header eyebrow="Kontrak & Deposit" title="Kontrak Sewa" description="Kelola kontrak, lihat status inspeksi yang tersimpan, dan nominal deposit awal." />
-    @if(session('success'))<div class="fi-panel" role="status">{{ session('success') }}</div>@endif
-    @if($errors->any())<div class="fi-alert" role="alert">{{ $errors->first() }}</div>@endif
-    <section class="fi-panel space-y-4">
-        <details class="fi-details" {{ $errors->any() ? 'open' : '' }}>
-            <summary class="fi-btn fi-btn-primary">+ Buat Kontrak</summary>
-            <div class="fi-detail-body">
-                <form action="{{ route('sewa.store') }}" method="POST" class="space-y-3">
-                    @csrf
-                    <div class="fi-form-grid">
-                        <label class="fi-field">Nama Penghuni<select class="fi-input" name="tenant_id" required><option value="">Pilih Penghuni</option>@foreach($tenants as $tenant)<option value="{{ $tenant->id }}" @selected(old('tenant_id') == $tenant->id)>{{ $tenant->name }}</option>@endforeach</select></label>
-                        <label class="fi-field">Nomor Kamar<select class="fi-input" name="room_id" required><option value="">Pilih Kamar</option>@foreach($rooms as $room)<option value="{{ $room->id }}" @selected(old('room_id') == $room->id)>{{ $room->room_number }} · {{ ucfirst($room->status) }}</option>@endforeach</select></label>
-                        <label class="fi-field">Tanggal mulai sewa<input class="fi-input" type="date" name="start_date" required value="{{ old('start_date') }}"></label>
-                        <label class="fi-field">Tanggal selesai sewa (opsional)<input class="fi-input" type="date" name="end_date" value="{{ old('end_date') }}"></label>
-                        <label class="fi-field">Nominal deposit (Rp)<input class="fi-input" type="number" min="0" step="1" name="deposit_amount" required value="{{ old('deposit_amount', 500000) }}"></label>
-                    </div>
-                    <p class="fi-muted">Pemeriksaan tanggal, benturan jadwal, dan kelayakan kamar dilakukan oleh backend.</p>
-                    <button type="submit" class="fi-btn fi-btn-primary">Simpan Kontrak</button>
-                </form>
-            </div>
-        </details>
-        <form action="{{ route('sewa.index') }}" method="GET" class="fi-actions" role="search">
-            <label class="fi-field" style="flex:1;min-width:220px">Cari kontrak<input class="fi-input" name="search" value="{{ $search }}" placeholder="Kode, penghuni, atau kamar"></label>
-            <button class="fi-btn" type="submit">Cari</button><a href="{{ route('sewa.index') }}" class="fi-link">Reset</a>
-        </form>
-        <div class="fi-table-scroll"><table class="fi-table"><thead><tr><th>Penghuni</th><th>Kamar</th><th>Periode</th><th>Deposit</th><th>Status</th><th>Aksi</th></tr></thead><tbody>
-            @forelse($rentals as $r)
-            @php
-                $endReached = $r->end_date !== null && $r->end_date <= now('Asia/Jakarta')->toDateString();
-            @endphp
-            <tr>
-                <td><strong>{{ $r->tenant_name }}</strong><p class="fi-muted">{{ $r->rental_code }}</p></td>
-                <td>Kamar {{ $r->room_number }}</td>
-                <td>{{ \Carbon\Carbon::parse($r->start_date)->format('d/m/Y') }} – {{ $r->end_date ? \Carbon\Carbon::parse($r->end_date)->format('d/m/Y') : 'Terbuka' }}</td>
-                <td>Rp{{ number_format($r->deposit_amount,0,',','.') }}</td>
-                <td><span class="fi-tag">{{ match($r->status){'active'=>'Aktif','scheduled'=>'Terjadwal','checkout_done'=>'Check-out final',default=>ucfirst($r->status)} }}</span></td>
-                <td><div class="fi-actions">
-                    @if($r->checkout_final_id && $r->checkin_id)
-                        <a class="fi-link" href="{{ route('inspeksi.komparasi.show', ['rental'=>$r->id]) }}">Komparasi</a>
-                        <a class="fi-link" href="{{ route('deposit.audit.show', ['rental'=>$r->id]) }}">Audit Deposit</a>
-                    @elseif($r->checkin_id && $r->status === 'active' && $endReached)
-                        <a class="fi-btn fi-btn-primary" href="{{ route('inspeksi.checkout.create', ['rental'=>$r->id]) }}">{{ $r->checkout_id ? 'Lanjutkan Check-out' : 'Mulai Check-out' }}</a>
-                    @elseif($r->checkin_id)
-                        <span class="fi-muted">Check-in selesai</span>
-                    @else
-                        <a class="fi-link" href="{{ route('inspeksi.index') }}">Daftar Inspeksi</a>
-                    @endif
-                </div></td>
-            </tr>
-            @empty<tr><td colspan="6"><div class="fi-empty">Belum ada kontrak yang sesuai.</div></td></tr>@endforelse
-            </tbody></table></div>
-        @if($rentals->hasPages()){{ $rentals->links() }}@endif
-    </section>
+@php
+    use App\Support\StatusLabel;
+
+    $today = now('Asia/Jakarta')->toDateString();
+    $fmt = fn ($d) => \Carbon\Carbon::parse($d)->locale('id')->translatedFormat('d M Y');
+
+    $rows = $rentals->map(function ($r) use ($today, $fmt) {
+        $startReached = $r->start_date <= $today;
+        $endReached = $r->end_date !== null && $r->end_date <= $today;
+
+        // Status deposit ala tampilan lama; kontrak aktif = "Terisi".
+        $statusDeposit = match (true) {
+            $r->deposit_status !== null => StatusLabel::deposit($r->deposit_status),
+            $r->status === 'checkout_done' => 'Menunggu Verifikasi',
+            $r->status === 'active' => 'Terisi',
+            default => StatusLabel::rental($r->status),
+        };
+
+        // Aksi utama sesuai tahap kontrak.
+        $actions = [];
+        if ($r->status === 'scheduled') {
+            $actions[] = $startReached
+                ? ['Mulai Check-in', route('inspeksi.checkin.create', ['rental' => $r->id]), 'primary', 'login']
+                : ['Inspeksi', route('inspeksi.index'), 'secondary', 'assignment_turned_in'];
+        } elseif ($r->checkout_final_id && $r->checkin_id) {
+            $actions[] = ['Komparasi', route('inspeksi.komparasi.show', ['rental' => $r->id]), 'secondary', 'compare'];
+            $actions[] = ['Audit Deposit', route('deposit.audit.show', ['rental' => $r->id]),
+                in_array($r->deposit_status, [null, 'draft', 'disputed', 'approved'], true) ? 'primary' : 'secondary', 'account_balance_wallet'];
+        } elseif ($r->checkin_id && $r->status === 'active' && $endReached) {
+            $actions[] = [$r->checkout_id ? 'Lanjutkan Check-out' : 'Mulai Check-out', route('inspeksi.checkout.create', ['rental' => $r->id]), 'primary', 'logout'];
+        } elseif ($r->checkin_id) {
+            $actions[] = ['Bukti Check-in', route('inspeksi.evidence.show', ['inspection' => $r->checkin_id]), 'secondary', 'photo_library'];
+        } else {
+            $actions[] = ['Inspeksi', route('inspeksi.index'), 'secondary', 'assignment_turned_in'];
+        }
+
+        $needsAction = ($r->status === 'scheduled' && $startReached)
+            || ($r->status === 'active' && $endReached)
+            || ($r->status === 'checkout_done' && in_array($r->deposit_status, [null, 'draft', 'disputed', 'approved'], true));
+
+        return [
+            'id' => $r->id,
+            'kode' => $r->rental_code,
+            'penghuni' => $r->tenant_name,
+            'kamar' => $r->room_number,
+            'tipe' => StatusLabel::roomType($r->room_type),
+            'periode' => $fmt($r->start_date) . ' – ' . ($r->end_date ? $fmt($r->end_date) : 'Terbuka'),
+            'deposit' => StatusLabel::rupiah($r->deposit_amount),
+            'kontrak' => StatusLabel::rental($r->status),
+            'status_deposit' => $statusDeposit,
+            'actions' => $actions,
+            'danger' => $r->deposit_status === 'disputed',
+            'tags' => trim(($needsAction ? 'action ' : '') . 'st-' . $r->status),
+        ];
+    });
+
+    $perluTindakan = $rows->filter(fn ($r) => str_contains($r['tags'], 'action'))->count();
+    $terjadwal = $rows->filter(fn ($r) => str_contains($r['tags'], 'st-scheduled'))->count();
+    $aktif = $rows->filter(fn ($r) => str_contains($r['tags'], 'st-active'))->count();
+
+    $reopenModal = $errors->hasAny(['tenant_id', 'room_id', 'start_date', 'end_date', 'deposit_amount', 'notes']);
+@endphp
+
+<x-glass-page-header
+    eyebrow="Kontrak & Deposit"
+    title="Kontrak Sewa"
+    description="Catat penghuni, kamar, tanggal masuk, dan nominal deposit sebelum inspeksi check-in dilakukan.">
+    <x-slot:actions>
+        <x-glass-button type="button" variant="primary" :block="false" data-modal-open="modal-tambah-sewa">
+            <span class="material-symbols-outlined" aria-hidden="true">contract_edit</span>
+            Buat Kontrak
+        </x-glass-button>
+    </x-slot:actions>
+</x-glass-page-header>
+
+@if ($search !== '')
+<div class="flex flex-wrap items-center gap-2">
+    <x-glass-badge tone="info" icon="filter_alt">Filter: “{{ $search }}”</x-glass-badge>
+    <a href="{{ route('sewa.index') }}" class="ui-link text-sm">Tampilkan semua</a>
 </div>
+@endif
+
+@if ($rows->isEmpty())
+<x-glass-empty-state icon="receipt_long" :title="$search !== '' ? 'Kontrak tidak ditemukan' : 'Belum ada kontrak sewa'">
+    Buat kontrak untuk menghubungkan penghuni dengan kamar. Setelah itu lakukan inspeksi check-in pada tanggal mulai sewa.
+
+    <x-slot:actions>
+        <x-glass-button type="button" variant="primary" :block="false" data-modal-open="modal-tambah-sewa">
+            <span class="material-symbols-outlined" aria-hidden="true">add</span>
+            Buat Kontrak Pertama
+        </x-glass-button>
+    </x-slot:actions>
+</x-glass-empty-state>
+@else
+<x-glass-table
+    id="sewa-table"
+    :stack="true"
+    :per-page="10"
+    :per-page-options="[10, 25, 50]"
+    search-placeholder="Cari kode, penghuni, atau kamar..."
+    info-label="kontrak"
+    :filters="[
+        'all' => 'Semua (' . $rows->count() . ')',
+        'action' => 'Perlu Tindakan (' . $perluTindakan . ')',
+        'st-active' => 'Aktif (' . $aktif . ')',
+        'st-scheduled' => 'Terjadwal (' . $terjadwal . ')',
+    ]">
+    <x-slot:head>
+        <tr>
+            <th scope="col">Kode Sewa</th>
+            <th scope="col">Penghuni</th>
+            <th scope="col">Kamar</th>
+            <th scope="col">Periode</th>
+            <th scope="col" class="ui-cell-num">Deposit</th>
+            <th scope="col">Status Deposit</th>
+            <th scope="col" class="ui-cell-end"><span class="sr-only">Aksi</span></th>
+        </tr>
+    </x-slot:head>
+
+    @foreach ($rows as $s)
+    <tr data-tags="{{ $s['tags'] }}" @if ($s['danger']) data-tone="danger" @endif>
+        <td class="ui-num font-semibold">
+            <span class="ui-code" title="{{ $s['kode'] }}">{{ $s['kode'] }}</span>
+        </td>
+        <td data-label="Penghuni">
+            <div class="flex items-center gap-3">
+                <x-glass-avatar :name="$s['penghuni']" />
+                <span class="font-semibold">{{ $s['penghuni'] }}</span>
+            </div>
+        </td>
+        <td data-label="Kamar">
+            <a href="{{ route('kamar.show', $s['kamar']) }}" class="ui-link font-semibold">Kamar {{ $s['kamar'] }}</a>
+            <span class="ui-caption block">{{ $s['tipe'] }}</span>
+        </td>
+        <td data-label="Periode" class="ui-num whitespace-nowrap">{{ $s['periode'] }}</td>
+        <td data-label="Deposit" class="ui-cell-num font-semibold">{{ $s['deposit'] }}</td>
+        <td data-label="Status">
+            <x-glass-badge :status="$s['status_deposit']" />
+            <span class="ui-caption mt-1 block">Kontrak: {{ $s['kontrak'] }}</span>
+        </td>
+        <td class="ui-cell-end">
+            <div class="flex flex-wrap justify-end gap-2">
+                @foreach ($s['actions'] as [$label, $url, $variant, $icon])
+                <x-glass-button :href="$url" :variant="$variant" size="sm" :block="false">
+                    <span class="material-symbols-outlined" aria-hidden="true">{{ $icon }}</span>
+                    {{ $label }}
+                </x-glass-button>
+                @endforeach
+            </div>
+        </td>
+    </tr>
+    @endforeach
+</x-glass-table>
+@endif
+
+{{-- Modal: buat kontrak --}}
+<x-glass-modal
+    id="modal-tambah-sewa"
+    title="Buat Kontrak Sewa"
+    description="Kontrak berstatus Terjadwal. Lanjutkan dengan inspeksi check-in pada tanggal mulai sewa."
+    :open="$reopenModal">
+    <form method="POST" action="{{ route('sewa.store') }}" class="ui-modal-form" data-submit-once>
+        @csrf
+
+        <div class="ui-form-grid">
+            <x-glass-select
+                label="Penghuni"
+                id="tenant_id"
+                name="tenant_id"
+                placeholder="Pilih penghuni"
+                required
+                :options="$tenants->pluck('name', 'id')->all()"
+                :value="old('tenant_id')" />
+
+            <x-glass-select
+                label="Kamar"
+                id="room_id"
+                name="room_id"
+                placeholder="Pilih kamar"
+                required
+                :options="$rooms->mapWithKeys(fn ($room) => [$room->id => 'Kamar ' . $room->room_number . ' • ' . StatusLabel::room($room->status) . ' • ' . StatusLabel::rupiah($room->monthly_price)])->all()"
+                :value="old('room_id')" />
+
+            <x-glass-input label="Tanggal Mulai Sewa" id="start_date" name="start_date" type="date" :value="old('start_date')" required />
+
+            <div class="ui-field">
+                <x-glass-input label="Tanggal Selesai Sewa" id="end_date" name="end_date" type="date" :value="old('end_date')" />
+                <p class="ui-hint">Opsional. Check-out dapat dilakukan mulai tanggal ini.</p>
+            </div>
+
+            <div class="ui-field">
+                <x-glass-input label="Nominal Deposit (Rp)" id="deposit_amount" name="deposit_amount" type="number" :value="old('deposit_amount', 500000)" required min="0" step="1" inputmode="numeric" />
+                <p class="ui-hint">Angka saja, tanpa titik.</p>
+            </div>
+
+            <x-glass-input label="Catatan" id="notes" name="notes" :value="old('notes')" maxlength="1000" placeholder="Opsional" />
+        </div>
+
+        <p class="ui-caption">Benturan jadwal dan kelayakan kamar diperiksa otomatis oleh sistem.</p>
+
+        <div class="ui-modal-footer">
+            <x-glass-button type="button" variant="secondary" :block="false" data-modal-close>Batal</x-glass-button>
+            <x-glass-button type="submit" variant="primary" :block="false">
+                Simpan Kontrak
+                <span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span>
+            </x-glass-button>
+        </div>
+    </form>
+</x-glass-modal>
 @endsection

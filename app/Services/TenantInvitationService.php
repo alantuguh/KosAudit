@@ -27,6 +27,7 @@ class TenantInvitationService
                 'name' => $data['name'],
                 'email' => $data['email'],
                 'phone' => $data['phone'],
+                ...\App\Support\BankAccountRules::normalize($data),
                 'role' => UserRole::Tenant,
                 // Password acak tidak pernah diberikan kepada Owner atau Penghuni.
                 'password' => Str::random(64),

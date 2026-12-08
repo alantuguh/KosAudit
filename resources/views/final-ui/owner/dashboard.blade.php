@@ -1,63 +1,193 @@
 @extends('layouts.glass')
-@section('title', 'Dashboard Owner')
+
+@section('title', 'Dashboard Pemilik')
+
 @section('content')
-@include('final-ui.styles')
-<div class="fi space-y-5">
-    <x-glass-page-header eyebrow="Rangkuman Operasional" title="Dashboard" description="Statistik kamar, pemeriksaan, dan kasus deposit yang tersimpan di database." />
-    <div class="fi-actions"><a class="fi-btn fi-btn-primary" href="{{ route('inspeksi.index') }}">+ Mulai Inspeksi</a><a class="fi-link" href="{{ route('sewa.index') }}">Kontrak Sewa</a></div>
-    @php
-        $statuses = $summary['roomStatuses'];
-        $total = max(1, $summary['totalRooms']);
-        $metrics = [
-            ['label'=>'Total kamar','value'=>$summary['totalRooms'],'extra'=>'Terdaftar'],
-            ['label'=>'Kamar terisi','value'=>$statuses['terisi'],'extra'=>round($statuses['terisi']*100/$total).'% okupansi'],
-            ['label'=>'Kamar kosong','value'=>$statuses['kosong'],'extra'=>'Siap disewakan'],
-            ['label'=>'Penghuni','value'=>$summary['totalTenants'],'extra'=>'Akun terdaftar'],
-        ];
-    @endphp
-    <div class="fi-grid">
-        @foreach($metrics as $metric)
-            <section class="fi-panel"><p class="fi-label">{{ $metric['label'] }}</p><p class="fi-metric">{{ $metric['value'] }}</p><p class="fi-muted">{{ $metric['extra'] }}</p></section>
-        @endforeach
+@php
+    $s = $dash['roomStatuses'];
+    $total = $dash['totalRooms'];
+    $rows = $dash['rows'];
+    $actionCount = $rows->filter(fn ($r) => str_contains($r['tags'], 'action'))->count();
+@endphp
+
+<div class="flex w-full flex-col gap-6">
+
+    {{-- Sapaan --}}
+    <x-glass-card level="premium" class="p-6">
+        <div>
+            <div class="space-y-2">
+                <div class="flex flex-wrap items-center gap-3">
+                    <h1 class="ui-heading-lg">Selamat Datang, {{ auth()->user()->name }}</h1>
+
+                    <x-glass-badge tone="success" :dot="true">
+                        {{ config('kosaudit.property_name') }} &bull; {{ $total }} Kamar Total
+                    </x-glass-badge>
+                </div>
+
+                <p class="ui-body-sm flex items-center gap-1.5">
+                    <span class="material-symbols-outlined text-[16px]" aria-hidden="true">verified</span>
+                    Ringkasan kamar, inspeksi, dan deposit tersambung langsung ke database.
+                </p>
+            </div>
+
+        </div>
+    </x-glass-card>
+
+    {{-- Ringkasan --}}
+    <div class="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-4">
+        <x-glass-stat-card label="Kamar Terisi" :value="$s['terisi']" :unit="'/ ' . $total" icon="bed" tone="brand" subtitle="Status dari database" />
+        <x-glass-stat-card label="Kamar Kosong" :value="$s['kosong']" unit="Unit" icon="meeting_room" tone="neutral" subtitle="Tersedia untuk disewa" />
+        <x-glass-stat-card label="Tenant Terdaftar" :value="$dash['totalTenants']" unit="Akun" icon="group" tone="info" subtitle="Akun pada backend" />
+        <x-glass-stat-card label="Butuh Perbaikan" :value="$s['perawatan']" unit="Kamar" icon="construction" tone="warning" subtitle="Status dari database" />
     </div>
-    <p class="fi-muted">Kamar berstatus perawatan: <strong>{{ $statuses['perawatan'] }}</strong>. Aktivitas di bawah hanya dari kontrak milik Owner yang login.</p>
-    <div class="fi-main-grid">
-        <section class="fi-panel space-y-3" aria-labelledby="fi-activities">
-            <h2 class="fi-heading" id="fi-activities">Aktivitas Inspeksi Terbaru</h2>
-            @forelse($summary['activities'] as $a)
-                <div class="fi-item">
-                    <div class="fi-actions" style="justify-content:space-between">
-                        <strong>{{ $a->tenant_name }} · Kamar {{ $a->room_number }}</strong>
-                        <span class="fi-tag {{ $a->status === 'completed' ? 'fi-tag-success' : 'fi-tag-warn' }}">{{ $a->status === 'completed' ? 'Final' : 'Draft' }}</span>
-                    </div>
-                    <p class="fi-muted">{{ $a->type === 'check_in' ? 'Check-in' : 'Check-out' }} · {{ $a->rental_code }} · {{ \Carbon\Carbon::parse($a->completed_at ?? $a->created_at)->locale('id')->translatedFormat('d M Y H:i') }}</p>
-                    <div class="fi-actions" style="margin-top:.4rem">
-                        @if($a->type === 'check_in' && $a->status === 'completed')
-                            <a class="fi-link" href="{{ route('inspeksi.evidence.show', ['inspection'=>$a->id]) }}">Lihat Bukti</a>
-                        @elseif($a->type === 'check_out' && $a->status === 'completed')
-                            <a class="fi-link" href="{{ route('inspeksi.komparasi.show', ['rental'=>$a->rental_id]) }}">Lihat Komparasi</a>
-                        @elseif($a->type === 'check_out')
-                            <a class="fi-link" href="{{ route('inspeksi.checkout.create', ['rental'=>$a->rental_id]) }}">Lanjutkan Draft</a>
+
+    {{-- Aktivitas & keberatan --}}
+    <div class="grid grid-cols-1 items-start gap-6 lg:grid-cols-12">
+
+        <div class="min-w-0 lg:col-span-8">
+            @if ($rows->isEmpty())
+            <x-glass-empty-state icon="assignment" title="Aktivitas Terbaru">
+                Belum ada aktivitas inspeksi dari kontrak milik akun ini. Mulai dari Daftar Inspeksi setelah kontrak sewa dibuat.
+
+                <x-slot:actions>
+                    <x-glass-button :href="route('inspeksi.index')" variant="primary" :block="false">
+                        Buka Daftar Inspeksi
+                    </x-glass-button>
+                </x-slot:actions>
+            </x-glass-empty-state>
+            @else
+            <x-glass-table
+                id="dashboard-table"
+                title="Aktivitas Terbaru"
+                description="Catatan check-in, check-out, serta status penahanan dan verifikasi deposit"
+                :per-page="5"
+                :per-page-options="[5, 10, 30]"
+                search-placeholder="Cari aktivitas..."
+                :filters="['all' => 'Semua', 'checkout' => 'Check-out', 'action' => 'Perlu Tindakan (' . $actionCount . ')']"
+                info-label="aktivitas inspeksi">
+                <x-slot:head>
+                    <tr>
+                        <th>Penghuni</th>
+                        <th>Kamar</th>
+                        <th>Inspeksi</th>
+                        <th>Tanggal</th>
+                        <th>Status Audit</th>
+                        <th class="ui-cell-end"><span class="sr-only">Aksi</span></th>
+                    </tr>
+                </x-slot:head>
+
+                @foreach ($rows as $row)
+                <tr data-tags="{{ $row['tags'] }}" @if ($row['keberatan']) data-tone="danger" @endif>
+                    <td>
+                        <div class="flex items-center gap-3">
+                            <x-glass-avatar :name="$row['nama']" :tone="$row['tone']" />
+
+                            <div>
+                                <p class="font-semibold leading-tight">{{ $row['nama'] }}</p>
+                                <p class="ui-caption">{{ $row['hp'] ?: 'Nomor belum dicatat' }}</p>
+                            </div>
+                        </div>
+                    </td>
+
+                    <td>
+                        <a href="{{ route('kamar.show', $row['kamar']) }}" class="ui-link font-semibold">Kamar {{ $row['kamar'] }}</a>
+                        <span class="ui-caption block">{{ $row['tipe'] }}</span>
+                    </td>
+
+                    <td>
+                        @if ($row['jenis'] === 'Check-out')
+                        <x-glass-badge tone="warning" icon="logout">Check-out</x-glass-badge>
+                        @else
+                        <x-glass-badge tone="success" icon="login">Check-in</x-glass-badge>
                         @endif
+                    </td>
+
+                    <td class="whitespace-nowrap tabular-nums">{{ $row['tanggal'] }}</td>
+
+                    <td><x-glass-badge :status="$row['status']" /></td>
+
+                    <td class="ui-cell-end">
+                        <x-glass-button :href="$row['url']" :variant="$row['variant']" size="sm" :block="false">
+                            {{ $row['aksi'] }}
+                        </x-glass-button>
+                    </td>
+                </tr>
+                @endforeach
+            </x-glass-table>
+            @endif
+        </div>
+
+        <div class="flex flex-col gap-6 lg:col-span-4">
+
+            <x-glass-card level="subtle" class="space-y-4 p-6">
+                <div class="flex items-center justify-between gap-3">
+                    <div class="flex items-center gap-2">
+                        <span class="material-symbols-outlined text-[20px]" aria-hidden="true">report_problem</span>
+                        <h3 class="ui-heading-md">Keberatan Penghuni</h3>
+                    </div>
+
+                    <x-glass-badge :tone="$dash['openDisputes'] > 0 ? 'danger' : 'neutral'">{{ $dash['openDisputes'] }} Aktif</x-glass-badge>
+                </div>
+
+                <p class="ui-body-sm">Tinjau sanggahan inventaris sebelum dana deposit dicairkan kembali.</p>
+
+                @forelse ($dash['disputes'] as $d)
+                <div class="ui-inset space-y-3">
+                    <div class="flex items-start justify-between gap-2">
+                        <p class="font-semibold">{{ $d->tenant_name }} <span class="ui-caption">Kmr {{ $d->room_number }}</span></p>
+                        <x-glass-badge :status="$d->status === 'open' ? 'Perlu Ditinjau' : 'Dalam Diskusi'" />
+                    </div>
+
+                    <p class="ui-quote">“{{ \Illuminate\Support\Str::limit($d->reason, 140) }}”</p>
+
+                    <div class="grid grid-cols-1 gap-2">
+                        <x-glass-button :href="route('inspeksi.komparasi.show', ['rental' => $d->rental_id])" :variant="$loop->first ? 'primary' : 'secondary'" size="sm">
+                            <span class="material-symbols-outlined" aria-hidden="true">compare</span>
+                            Buka Komparasi Foto
+                        </x-glass-button>
+                        <x-glass-button :href="route('deposit.audit.show', ['rental' => $d->rental_id])" variant="secondary" size="sm">
+                            <span class="material-symbols-outlined" aria-hidden="true">image_search</span>
+                            {{ $d->status === 'open' ? 'Tanggapi Keberatan' : 'Buka Bukti' }}
+                        </x-glass-button>
                     </div>
                 </div>
-            @empty
-                <div class="fi-empty">Belum ada aktivitas inspeksi dari kontrak milik akun ini. <a class="fi-link" href="{{ route('inspeksi.index') }}">Buka Daftar Inspeksi</a></div>
-            @endforelse
-        </section>
-        <section class="fi-panel space-y-3" aria-labelledby="fi-attention">
-            <h2 class="fi-heading" id="fi-attention">Perlu Tindakan ({{ $summary['attention']->count() }})</h2>
-            @forelse($summary['attention'] as $a)
-                <div class="fi-item">
-                    <strong>{{ $a->tenant_name }} · Kamar {{ $a->room_number }}</strong>
-                    <p class="fi-muted">{{ $a->status === 'disputed' ? 'Keberatan Penghuni menunggu tanggapan' : 'Audit deposit masih draft' }}</p>
-                    <a class="fi-link" href="{{ route('deposit.audit.show', ['rental'=>$a->rental_id]) }}">Tinjau Audit</a>
+                @empty
+                <div class="ui-inset flex items-center gap-3">
+                    <span class="material-symbols-outlined ui-text-muted" aria-hidden="true">task_alt</span>
+                    <p class="ui-body-sm">Belum ada keberatan aktif. Semua rincian deposit diterima penghuni.</p>
                 </div>
-            @empty
-                <div class="fi-empty">Belum ada keberatan atau audit deposit draft yang memerlukan tindakan Owner.</div>
-            @endforelse
-            <a class="fi-link" href="{{ route('deposit.perhitungan') }}">Semua Audit Deposit</a>
-        </section>
+                @endforelse
+
+                @if ($dash['attention']->where('status', 'draft')->isNotEmpty())
+                <a href="{{ route('deposit.perhitungan') }}" class="ui-link text-sm">
+                    {{ $dash['attention']->where('status', 'draft')->count() }} audit deposit masih draft →
+                </a>
+                @endif
+            </x-glass-card>
+
+            <x-glass-card level="subtle" class="p-6">
+                <div class="flex items-start gap-4">
+                    <span class="ui-icon-tile ui-tone-brand">
+                        <span class="material-symbols-outlined" aria-hidden="true">auto_awesome</span>
+                    </span>
+
+                    <div class="space-y-2">
+                        <h4 class="ui-heading-md">Audit Berbasis Foto</h4>
+                        <p class="ui-body-sm">
+                            Transparansi audit foto komparasi sebelum dan sesudah huni mengurangi sengketa deposit kos dan mempercepat serah terima.
+                        </p>
+                        <div class="flex flex-wrap gap-2 pt-1">
+                            <x-glass-badge tone="brand" icon="photo_library">{{ $dash['photoCount'] }} foto bukti</x-glass-badge>
+                            <a href="{{ route('inspeksi.komparasi') }}">
+                                <x-glass-badge tone="info" icon="compare">{{ $dash['readyComparisons'] }} komparasi siap</x-glass-badge>
+                            </a>
+                        </div>
+                    </div>
+                </div>
+            </x-glass-card>
+
+        </div>
     </div>
+
 </div>
 @endsection

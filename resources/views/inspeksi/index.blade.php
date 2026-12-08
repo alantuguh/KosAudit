@@ -1,375 +1,189 @@
-
 @extends('layouts.glass')
 
 @section('title', 'Daftar Inspeksi')
 
 @section('content')
+@php
+    use App\Support\StatusLabel;
+
+    $today = now('Asia/Jakarta')->startOfDay();
+    $fmt = fn ($d) => \Carbon\Carbon::parse($d)->locale('id')->translatedFormat('d M Y');
+
+    $rows = collect($rentals)->map(function ($r) use ($today, $fmt) {
+        $start = \Carbon\Carbon::parse($r->start_date, 'Asia/Jakarta')->startOfDay();
+        $end = $r->end_date ? \Carbon\Carbon::parse($r->end_date, 'Asia/Jakarta')->startOfDay() : null;
+
+        $checkInDone = $r->checkin_completed_id !== null;
+        $checkOutStarted = $r->checkout_any_id !== null;
+        $checkOutDone = $r->checkout_completed_id !== null;
+        $within = $today->gte($start) && ($end === null || $today->lte($end));
+
+        // Aturan yang sama dengan backend (backend tetap memvalidasi ulang).
+        $canCheckIn = $r->checkin_any_id === null && $r->rental_status === 'scheduled' && $r->room_status === 'kosong' && $within;
+        $checkoutReached = $end !== null && $today->gte($end);
+        $canCheckOut = $checkInDone && ! $checkOutDone && $r->rental_status === 'active' && $checkoutReached;
+
+        $checkIn = match (true) {
+            $checkInDone => ['Selesai', 'success', 'task_alt'],
+            $r->checkin_any_id !== null => ['Dalam proses', 'warning', 'pending'],
+            $canCheckIn => ['Siap diperiksa', 'info', 'schedule'],
+            default => ['Mulai ' . $fmt($r->start_date), 'neutral', 'event'],
+        };
+
+        $checkOut = match (true) {
+            $checkOutDone => ['Selesai', 'success', 'task_alt'],
+            $checkOutStarted => ['Draft', 'warning', 'edit_note'],
+            ! $checkInDone => ['—', 'neutral', null],
+            $canCheckOut => ['Siap diperiksa', 'info', 'schedule'],
+            $end === null => ['Tanpa tanggal akhir', 'neutral', null],
+            default => ['Mulai ' . $fmt($r->end_date), 'neutral', 'event'],
+        };
+
+        $actions = [];
+        if ($canCheckIn) {
+            $actions[] = ['Mulai Check-in', route('inspeksi.checkin.create', ['rental' => $r->id]), 'primary', 'login'];
+        }
+        if ($canCheckOut) {
+            $actions[] = [$checkOutStarted ? 'Lanjutkan Check-out' : 'Mulai Check-out', route('inspeksi.checkout.create', ['rental' => $r->id]), 'primary', 'logout'];
+        }
+        if ($checkInDone && $checkOutDone) {
+            $actions[] = ['Komparasi', route('inspeksi.komparasi.show', ['rental' => $r->id]), 'secondary', 'compare'];
+        }
+        if ($checkInDone) {
+            $actions[] = ['Bukti Check-in', route('inspeksi.evidence.show', ['inspection' => $r->checkin_completed_id]), 'secondary', 'photo_library'];
+        }
+
+        $tags = [];
+        if ($canCheckIn || $canCheckOut) $tags[] = 'action';
+        if (! $checkInDone) $tags[] = 'checkin';
+        if ($checkInDone && ! $checkOutDone) $tags[] = 'checkout';
+        if ($checkOutDone) $tags[] = 'done';
+
+        return [
+            'id' => $r->id,
+            'penghuni' => $r->tenant_name,
+            'kode' => $r->rental_code,
+            'kamar' => $r->room_number,
+            'kamarStatus' => StatusLabel::room($r->room_status),
+            'periode' => $fmt($r->start_date) . ' – ' . ($r->end_date ? $fmt($r->end_date) : 'Terbuka'),
+            'kontrak' => StatusLabel::rental($r->rental_status),
+            'checkIn' => $checkIn,
+            'checkOut' => $checkOut,
+            'actions' => $actions,
+            'tags' => implode(' ', $tags),
+        ];
+    });
+
+    $count = fn (string $tag) => $rows->filter(fn ($r) => str_contains($r['tags'], $tag))->count();
+@endphp
 
 <x-glass-page-header
     eyebrow="Audit Kondisi Kamar"
     title="Daftar Inspeksi"
-    description="Kelola pemeriksaan Check-in, Check-out, dokumentasi, dan komparasi kondisi kamar." />
-
-<x-glass-card level="subtle" class="p-6 space-y-5">
-
-    <div class="space-y-1">
-        <h2 class="ui-heading-md">
-            Pemeriksaan Kontrak
-        </h2>
-
-        <p class="ui-caption">
-            Pilih kontrak untuk melakukan inspeksi,
-            melihat bukti foto, atau membandingkan
-            kondisi awal dan akhir kamar.
-        </p>
-    </div>
-
-    @php
-        $today = \Carbon\Carbon::today();
-    @endphp
-
-    <div class="overflow-x-auto">
-
-        <table class="w-full min-w-[850px] text-sm text-left">
-
-            <thead>
-                <tr class="border-b border-white/20">
-                    <th scope="col" class="p-3">Penghuni</th>
-                    <th scope="col" class="p-3">Kamar</th>
-                    <th scope="col" class="p-3">Periode</th>
-                    <th scope="col" class="p-3">Kontrak</th>
-                    <th scope="col" class="p-3">Inspeksi</th>
-                    <th scope="col" class="p-3">Aksi</th>
-                </tr>
-            </thead>
-
-            <tbody>
-                @forelse ($rentals as $r)
-
-                    @php
-                        // Status berasal dari query daftar inspeksi.
-                        $checkInStarted =
-                            $r->checkin_any_id !== null;
-
-                        $checkInCompleted =
-                            $r->checkin_completed_id !== null;
-
-                        $checkOutStarted =
-                            $r->checkout_any_id !== null;
-
-                        $checkOutCompleted =
-                            $r->checkout_completed_id !== null;
-
-                        $startDate = \Carbon\Carbon::parse(
-                            $r->start_date
-                        )->startOfDay();
-
-                        $endDate = $r->end_date
-                            ? \Carbon\Carbon::parse(
-                                $r->end_date
-                            )->startOfDay()
-                            : null;
-
-                        $withinRentalPeriod =
-                            $today->gte($startDate)
-                            && (
-                                $endDate === null
-                                || $today->lte($endDate)
-                            );
-
-                        $canStartCheckIn =
-                            ! $checkInStarted
-                            && $r->rental_status === 'scheduled'
-                            && $r->room_status === 'kosong'
-                            && $withinRentalPeriod;
-
-                        // Aturan tanggal akhir tetap
-                        // divalidasi ulang oleh backend.
-                        $checkoutDateReached =
-                            $endDate !== null
-                            && $today->gte($endDate);
-
-                        $canOpenCheckOut =
-                            $checkInCompleted
-                            && ! $checkOutCompleted
-                            && $r->rental_status === 'active'
-                            && $checkoutDateReached;
-
-                        $canCompare =
-                            $checkInCompleted
-                            && $checkOutCompleted;
-
-                        $statusLabel = match (
-                            $r->rental_status
-                        ) {
-                            'scheduled' => 'Terjadwal',
-                            'active' => 'Aktif',
-                            'completed' => 'Selesai',
-                            'cancelled' => 'Dibatalkan',
-                            default => ucfirst(
-                                $r->rental_status
-                            ),
-                        };
-                    @endphp
-
-                    <tr class="border-b border-white/10 align-top">
-
-                        {{-- Penghuni --}}
-                        <td class="p-3">
-                            <p class="font-semibold">
-                                {{ $r->tenant_name }}
-                            </p>
-
-                            <p class="ui-caption break-all mt-1">
-                                {{ $r->rental_code }}
-                            </p>
-                        </td>
-
-                        {{-- Kamar --}}
-                        <td class="p-3">
-                            Kamar {{ $r->room_number }}
-                        </td>
-
-                        {{-- Periode --}}
-                        <td class="p-3 whitespace-nowrap">
-
-                            {{ $startDate
-                                ->copy()
-                                ->locale('id')
-                                ->translatedFormat('d M Y') }}
-
-                            <span class="ui-caption">–</span>
-
-                            {{ $endDate
-                                ? $endDate
-                                    ->copy()
-                                    ->locale('id')
-                                    ->translatedFormat('d M Y')
-                                : 'Tanpa tanggal akhir' }}
-
-                        </td>
-
-                        {{-- Status Kontrak --}}
-                        <td class="p-3">
-                            <span class="font-medium">
-                                {{ $statusLabel }}
-                            </span>
-                        </td>
-
-                        {{-- Status Inspeksi --}}
-                        <td class="p-3">
-
-                            @if ($checkOutCompleted)
-
-                                <span class="text-emerald-300 font-semibold">
-                                    Check-out selesai
-                                </span>
-
-                                <p class="ui-caption mt-1">
-                                    Siap dikomparasikan
-                                </p>
-
-                            @elseif ($checkInCompleted)
-
-                                <span class="text-emerald-300 font-semibold">
-                                    Check-in selesai
-                                </span>
-
-                                @if ($checkOutStarted)
-                                    <p class="ui-caption mt-1">
-                                        Check-out dalam proses
-                                    </p>
-                                @else
-                                    <p class="ui-caption mt-1">
-                                        Menunggu Check-out
-                                    </p>
-                                @endif
-
-                            @elseif ($checkInStarted)
-
-                                <span class="ui-caption">
-                                    Check-in dalam proses
-                                </span>
-
-                            @else
-
-                                <span class="ui-caption">
-                                    Belum diperiksa
-                                </span>
-
-                            @endif
-
-                        </td>
-
-                        {{-- Aksi --}}
-                        <td class="p-3">
-
-                            <div class="flex flex-col items-start gap-2">
-
-                                {{-- Check-in baru --}}
-                                @if ($canStartCheckIn)
-
-                                    <a
-                                        href="{{ route(
-                                            'inspeksi.checkin.create',
-                                            ['rental' => $r->id]
-                                        ) }}"
-                                        class="ui-link font-semibold"
-                                    >
-                                        Mulai Check-in
-                                    </a>
-
-                                @endif
-
-                                {{-- Bukti Check-in --}}
-                                @if ($checkInCompleted)
-
-                                    <a
-                                        href="{{ route(
-                                            'inspeksi.evidence.show',
-                                            [
-                                                'inspection' =>
-                                                    $r->checkin_completed_id
-                                            ]
-                                        ) }}"
-                                        class="ui-link"
-                                    >
-                                        Lihat Bukti Check-in
-                                    </a>
-
-                                @endif
-
-                                {{-- Check-out --}}
-                                @if ($canOpenCheckOut)
-
-                                    <a
-                                        href="{{ route(
-                                            'inspeksi.checkout.create',
-                                            ['rental' => $r->id]
-                                        ) }}"
-                                        class="ui-link font-semibold"
-                                    >
-                                        {{ $checkOutStarted
-                                            ? 'Lanjutkan Check-out'
-                                            : 'Mulai Check-out' }}
-                                    </a>
-
-                                @elseif (
-                                    $checkInCompleted
-                                    && ! $checkOutCompleted
-                                    && $r->rental_status === 'active'
-                                )
-
-                                    @if ($endDate && ! $checkoutDateReached)
-
-                                        <span class="ui-caption">
-                                            Check-out mulai
-                                            {{ $endDate
-                                                ->copy()
-                                                ->locale('id')
-                                                ->translatedFormat('d M Y') }}
-                                        </span>
-
-                                    @elseif ($endDate === null)
-
-                                        <span class="ui-caption">
-                                            Tanggal akhir belum ditetapkan
-                                        </span>
-
-                                    @endif
-
-                                @endif
-
-                                {{-- Komparasi final --}}
-                                @if ($canCompare)
-
-                                    <a
-                                        href="{{ route(
-                                            'inspeksi.komparasi.show',
-                                            ['rental' => $r->id]
-                                        ) }}"
-                                        class="ui-link font-semibold"
-                                    >
-                                        Lihat Komparasi
-                                    </a>
-
-                                @endif
-
-                                {{-- Tidak ada tindakan --}}
-                                @if (
-                                    ! $canStartCheckIn
-                                    && ! $checkInCompleted
-                                )
-
-                                    <span class="ui-caption">
-                                        Belum tersedia
-                                    </span>
-
-                                @endif
-
-                            </div>
-
-                        </td>
-
-                    </tr>
-
+    description="Kelola pemeriksaan check-in, check-out, foto bukti, dan komparasi kondisi kamar per kontrak.">
+    <x-slot:actions>
+        <x-glass-button :href="route('inspeksi.komparasi')" variant="secondary" :block="false">
+            <span class="material-symbols-outlined" aria-hidden="true">compare</span>
+            Komparasi Inspeksi
+        </x-glass-button>
+        <x-glass-button :href="route('sewa.index')" variant="primary" :block="false">
+            <span class="material-symbols-outlined" aria-hidden="true">add</span>
+            Kontrak Baru
+        </x-glass-button>
+    </x-slot:actions>
+</x-glass-page-header>
+
+<section aria-label="Ringkasan inspeksi" class="grid grid-cols-2 gap-4 xl:grid-cols-4 xl:gap-6">
+    <x-glass-stat-card label="Perlu Diperiksa" :value="$count('action')" unit="Kontrak" icon="pending_actions" tone="warning" subtitle="Check-in / check-out jatuh tempo" />
+    <x-glass-stat-card label="Belum Check-in" :value="$count('checkin')" unit="Kontrak" icon="login" tone="info" subtitle="Kontrak terjadwal" />
+    <x-glass-stat-card label="Menunggu Check-out" :value="$count('checkout')" unit="Kontrak" icon="logout" tone="brand" subtitle="Penghuni sedang menempati" />
+    <x-glass-stat-card label="Selesai Diperiksa" :value="$count('done')" unit="Kontrak" icon="task_alt" tone="success" subtitle="Siap komparasi & audit" />
+</section>
+
+@if ($rows->isEmpty())
+<x-glass-empty-state icon="assignment_turned_in" title="Belum ada kontrak untuk diperiksa">
+    Inspeksi dilakukan per kontrak sewa. Buat kontrak terlebih dahulu, lalu lakukan Check-in pada tanggal mulai sewa.
+
+    <x-slot:actions>
+        <x-glass-button :href="route('sewa.index')" variant="primary" :block="false">Buka Kontrak Sewa</x-glass-button>
+    </x-slot:actions>
+</x-glass-empty-state>
+@else
+<x-glass-table
+    id="inspeksi-table"
+    title="Pemeriksaan Kontrak"
+    description="Pilih kontrak untuk melakukan inspeksi, melihat bukti foto, atau membandingkan kondisi awal dan akhir."
+    :stack="true"
+    :per-page="10"
+    :per-page-options="[10, 25, 50]"
+    search-placeholder="Cari penghuni, kamar, atau kode..."
+    info-label="kontrak"
+    :filters="[
+        'all' => 'Semua (' . $rows->count() . ')',
+        'action' => 'Perlu Tindakan (' . $count('action') . ')',
+        'checkin' => 'Check-in',
+        'checkout' => 'Check-out',
+        'done' => 'Selesai',
+    ]">
+    <x-slot:head>
+        <tr>
+            <th scope="col">Penghuni</th>
+            <th scope="col">Kamar</th>
+            <th scope="col">Periode</th>
+            <th scope="col">Check-in</th>
+            <th scope="col">Check-out</th>
+            <th scope="col" class="ui-cell-end"><span class="sr-only">Aksi</span></th>
+        </tr>
+    </x-slot:head>
+
+    @foreach ($rows as $row)
+    <tr data-tags="{{ $row['tags'] }}">
+        <td>
+            <div class="flex items-center gap-3">
+                <x-glass-avatar :name="$row['penghuni']" />
+                <div class="min-w-0">
+                    <p class="font-semibold leading-tight">{{ $row['penghuni'] }}</p>
+                    <p class="ui-caption"><span class="ui-code" title="{{ $row['kode'] }}">{{ $row['kode'] }}</span></p>
+                </div>
+            </div>
+        </td>
+        <td data-label="Kamar">
+            <a href="{{ route('kamar.show', $row['kamar']) }}" class="ui-link font-semibold">Kamar {{ $row['kamar'] }}</a>
+            <span class="ui-caption block">Kontrak {{ $row['kontrak'] }}</span>
+        </td>
+        <td data-label="Periode" class="ui-num whitespace-nowrap">{{ $row['periode'] }}</td>
+        <td data-label="Check-in">
+            <x-glass-badge :tone="$row['checkIn'][1]" :icon="$row['checkIn'][2]">{{ $row['checkIn'][0] }}</x-glass-badge>
+        </td>
+        <td data-label="Check-out">
+            <x-glass-badge :tone="$row['checkOut'][1]" :icon="$row['checkOut'][2]">{{ $row['checkOut'][0] }}</x-glass-badge>
+        </td>
+        <td class="ui-cell-end">
+            <div class="flex flex-wrap justify-end gap-2">
+                @forelse ($row['actions'] as [$label, $url, $variant, $icon])
+                <x-glass-button :href="$url" :variant="$variant" size="sm" :block="false">
+                    <span class="material-symbols-outlined" aria-hidden="true">{{ $icon }}</span>
+                    {{ $label }}
+                </x-glass-button>
                 @empty
-
-                    <tr>
-                        <td
-                            colspan="6"
-                            class="p-8 text-center"
-                        >
-                            <p class="font-semibold">
-                                Belum ada kontrak
-                            </p>
-
-                            <p class="ui-caption mt-2">
-                                Kontrak yang tersedia akan
-                                ditampilkan di halaman ini.
-                            </p>
-                        </td>
-                    </tr>
-
+                <span class="ui-caption">Belum tersedia</span>
                 @endforelse
-            </tbody>
+            </div>
+        </td>
+    </tr>
+    @endforeach
+</x-glass-table>
+@endif
 
-        </table>
-
-    </div>
-
-    {{-- Pagination --}}
-    @if ($rentals->hasPages())
-        <div>
-            {{ $rentals->links() }}
+<x-glass-card level="subtle" class="p-6">
+    <div class="flex items-start gap-4">
+        <span class="ui-icon-tile ui-tone-info">
+            <span class="material-symbols-outlined" aria-hidden="true">info</span>
+        </span>
+        <div class="space-y-1">
+            <h2 class="ui-heading-md">Aturan Pemeriksaan</h2>
+            <p class="ui-body-sm">Check-in dilakukan dalam periode sewa saat kamar Kosong. Check-out dapat dimulai pada atau setelah tanggal akhir sewa. Komparasi tersedia setelah Check-in dan Check-out final.</p>
         </div>
-    @endif
-
-    {{-- Informasi operasional --}}
-    <div class="ui-inset p-4 space-y-2">
-
-        <p class="font-semibold text-sm">
-            Informasi Pemeriksaan
-        </p>
-
-        <p class="ui-caption">
-            Check-in dilakukan saat kontrak memenuhi
-            persyaratan pemeriksaan awal.
-        </p>
-
-        <p class="ui-caption">
-            Check-out dapat dilakukan setelah Check-in
-            selesai dan tanggal akhir sewa tercapai.
-            Kelayakan akhir tetap ditentukan oleh backend.
-        </p>
-
-        <p class="ui-caption">
-            Komparasi tersedia setelah Check-in
-            dan Check-out berstatus final.
-        </p>
-
     </div>
-
 </x-glass-card>
-
 @endsection

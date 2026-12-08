@@ -33,6 +33,8 @@ class RegisterTenantRequest extends FormRequest
                 'string',
                 'regex:' . self::PHONE_REGEX,
             ],
+            // Opsional: rekening pengembalian deposit.
+            ...\App\Support\BankAccountRules::rules(false),
         ];
     }
 
@@ -45,6 +47,7 @@ class RegisterTenantRequest extends FormRequest
             'email.unique' => 'Email sudah terdaftar.',
             'phone.required' => 'Nomor HP wajib diisi.',
             'phone.regex' => 'Format nomor HP tidak valid.',
+            ...\App\Support\BankAccountRules::messages(),
         ];
     }
 

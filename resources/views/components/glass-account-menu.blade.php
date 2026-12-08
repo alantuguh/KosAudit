@@ -10,7 +10,7 @@
 
 @php
 $user = auth()->user();
-$peran = $user->isOwner() ? 'Pemilik • Kost Putri Griya Asri' : 'Penghuni';
+$peran = ($user->isOwner() ? 'Pemilik' : 'Penghuni') . ' • ' . config('kosaudit.property_name', 'Kost Putri Griya Asri');
 @endphp
 
 <div {{ $attributes->class(['ui-dropdown']) }}>
