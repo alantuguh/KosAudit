@@ -63,6 +63,7 @@
             <th scope="col">Rekening</th>
             <th scope="col">Status</th>
             <th scope="col">Akun</th>
+            <th scope="col" class="ui-cell-end"><span class="sr-only">Aksi</span></th>
         </tr>
     </x-slot:head>
 
@@ -81,7 +82,7 @@
             <div class="flex items-center gap-3">
                 <x-glass-avatar :name="$tenant->name" :tone="$tenant->activated_at ? 'brand' : 'warning'" />
                 <div class="min-w-0">
-                    <p class="font-semibold leading-tight">{{ $tenant->name }}</p>
+                    <a href="{{ route('penghuni.show', $tenant) }}" class="font-semibold leading-tight">{{ $tenant->name }}</a>
                     <p class="ui-caption">{{ $tenant->email }}</p>
                 </div>
             </div>
@@ -134,6 +135,19 @@
 
         <td data-label="Akun">
             @include('penghuni.partials.undangan-aktivasi', ['tenant' => ['id' => $tenant->id, 'activated' => $tenant->activated_at !== null]])
+        </td>
+
+        <td class="ui-cell-end">
+            <div class="flex flex-wrap justify-end gap-2">
+                <x-glass-button :href="route('penghuni.show', $tenant)" variant="secondary" size="sm" :block="false">
+                    <span class="material-symbols-outlined" aria-hidden="true">visibility</span>
+                    Detail
+                </x-glass-button>
+                <x-glass-button :href="route('penghuni.edit', $tenant)" variant="secondary" size="sm" :block="false">
+                    <span class="material-symbols-outlined" aria-hidden="true">edit</span>
+                    Ubah
+                </x-glass-button>
+            </div>
         </td>
     </tr>
     @endforeach

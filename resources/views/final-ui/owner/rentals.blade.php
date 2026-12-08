@@ -22,8 +22,13 @@
         };
 
         // Aksi utama sesuai tahap kontrak.
-        $actions = [];
-        if ($r->status === 'scheduled') {
+        $actions = [['Detail', route('sewa.show', ['rental' => $r->id]), 'secondary', 'visibility']];
+        if (in_array($r->status, ['completed', 'cancelled'], true)) {
+            // Riwayat: cukup detail (dan komparasi bila ada).
+            if ($r->checkout_final_id && $r->checkin_id) {
+                $actions[] = ['Komparasi', route('inspeksi.komparasi.show', ['rental' => $r->id]), 'secondary', 'compare'];
+            }
+        } elseif ($r->status === 'scheduled') {
             $actions[] = $startReached
                 ? ['Mulai Check-in', route('inspeksi.checkin.create', ['rental' => $r->id]), 'primary', 'login']
                 : ['Inspeksi', route('inspeksi.index'), 'secondary', 'assignment_turned_in'];
@@ -35,8 +40,6 @@
             $actions[] = [$r->checkout_id ? 'Lanjutkan Check-out' : 'Mulai Check-out', route('inspeksi.checkout.create', ['rental' => $r->id]), 'primary', 'logout'];
         } elseif ($r->checkin_id) {
             $actions[] = ['Bukti Check-in', route('inspeksi.evidence.show', ['inspection' => $r->checkin_id]), 'secondary', 'photo_library'];
-        } else {
-            $actions[] = ['Inspeksi', route('inspeksi.index'), 'secondary', 'assignment_turned_in'];
         }
 
         $needsAction = ($r->status === 'scheduled' && $startReached)
@@ -78,16 +81,23 @@
     </x-slot:actions>
 </x-glass-page-header>
 
+<nav class="ui-filter-group" aria-label="Filter kontrak">
+    <a href="{{ route('sewa.index', ['tab' => 'aktif']) }}" class="ui-chip" aria-pressed="{{ $tab === 'aktif' ? 'true' : 'false' }}" @if ($tab === 'aktif') aria-current="page" @endif>Aktif &amp; Terjadwal</a>
+    <a href="{{ route('sewa.index', ['tab' => 'riwayat']) }}" class="ui-chip" aria-pressed="{{ $tab === 'riwayat' ? 'true' : 'false' }}" @if ($tab === 'riwayat') aria-current="page" @endif>Riwayat (Selesai / Dibatalkan)</a>
+</nav>
+
 @if ($search !== '')
 <div class="flex flex-wrap items-center gap-2">
     <x-glass-badge tone="info" icon="filter_alt">Filter: “{{ $search }}”</x-glass-badge>
-    <a href="{{ route('sewa.index') }}" class="ui-link text-sm">Tampilkan semua</a>
+    <a href="{{ route('sewa.index', ['tab' => $tab]) }}" class="ui-link text-sm">Tampilkan semua</a>
 </div>
 @endif
 
 @if ($rows->isEmpty())
-<x-glass-empty-state icon="receipt_long" :title="$search !== '' ? 'Kontrak tidak ditemukan' : 'Belum ada kontrak sewa'">
-    Buat kontrak untuk menghubungkan penghuni dengan kamar. Setelah itu lakukan inspeksi check-in pada tanggal mulai sewa.
+<x-glass-empty-state icon="receipt_long" :title="$search !== '' ? 'Kontrak tidak ditemukan' : ($tab === 'riwayat' ? 'Belum ada riwayat kontrak' : 'Belum ada kontrak aktif atau terjadwal')">
+    {{ $tab === 'riwayat'
+        ? 'Kontrak yang selesai atau dibatalkan akan tampil di sini.'
+        : 'Buat kontrak untuk menghubungkan penghuni dengan kamar. Setelah itu lakukan inspeksi check-in pada tanggal mulai sewa.' }}
 
     <x-slot:actions>
         <x-glass-button type="button" variant="primary" :block="false" data-modal-open="modal-tambah-sewa">
@@ -104,12 +114,14 @@
     :per-page-options="[10, 25, 50]"
     search-placeholder="Cari kode, penghuni, atau kamar..."
     info-label="kontrak"
-    :filters="[
-        'all' => 'Semua (' . $rows->count() . ')',
-        'action' => 'Perlu Tindakan (' . $perluTindakan . ')',
-        'st-active' => 'Aktif (' . $aktif . ')',
-        'st-scheduled' => 'Terjadwal (' . $terjadwal . ')',
-    ]">
+    :filters="$tab === 'riwayat'
+        ? ['all' => 'Semua (' . $rows->count() . ')', 'st-completed' => 'Selesai', 'st-cancelled' => 'Dibatalkan']
+        : [
+            'all' => 'Semua (' . $rows->count() . ')',
+            'action' => 'Perlu Tindakan (' . $perluTindakan . ')',
+            'st-active' => 'Aktif (' . $aktif . ')',
+            'st-scheduled' => 'Terjadwal (' . $terjadwal . ')',
+        ]">
     <x-slot:head>
         <tr>
             <th scope="col">Kode Sewa</th>
@@ -178,12 +190,12 @@
                 :value="old('tenant_id')" />
 
             <x-glass-select
-                label="Kamar"
+                label="Kamar (hanya kamar Kosong)"
                 id="room_id"
                 name="room_id"
-                placeholder="Pilih kamar"
+                :placeholder="$rooms->isEmpty() ? 'Tidak ada kamar Kosong' : 'Pilih kamar'"
                 required
-                :options="$rooms->mapWithKeys(fn ($room) => [$room->id => 'Kamar ' . $room->room_number . ' • ' . StatusLabel::room($room->status) . ' • ' . StatusLabel::rupiah($room->monthly_price)])->all()"
+                :options="$rooms->mapWithKeys(fn ($room) => [$room->id => 'Kamar ' . $room->room_number . ' • ' . StatusLabel::roomType($room->type) . ' • ' . StatusLabel::rupiah($room->monthly_price)])->all()"
                 :value="old('room_id')" />
 
             <x-glass-input label="Tanggal Mulai Sewa" id="start_date" name="start_date" type="date" :value="old('start_date')" required />

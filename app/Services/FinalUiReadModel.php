@@ -218,7 +218,13 @@ final class FinalUiReadModel
         });
     }
 
-    public function ownerRentals(int $ownerId, ?string $search = null)
+    /** Status kontrak per tab daftar sewa. */
+    public const RENTAL_TABS = [
+        'aktif' => ['draft', 'scheduled', 'active', 'checkout_done', 'settling'],
+        'riwayat' => ['completed', 'cancelled'],
+    ];
+
+    public function ownerRentals(int $ownerId, ?string $search = null, ?string $tab = null)
     {
         $inspectionSummary = DB::table('inspections')
             ->select('rental_id')
@@ -232,6 +238,8 @@ final class FinalUiReadModel
             ->join('rooms as k', 'k.id', '=', 'r.room_id')
             ->leftJoinSub($inspectionSummary, 'ins', fn ($q) => $q->on('ins.rental_id', '=', 'r.id'))
             ->where('r.owner_id', $ownerId)
+            ->when(isset(self::RENTAL_TABS[$tab ?? '']), fn ($q) =>
+                $q->whereIn('r.status', self::RENTAL_TABS[$tab]))
             ->when($search !== null && $search !== '', fn ($q) =>
                 $q->where(fn ($sub) => $sub
                     ->where('r.rental_code', 'like', '%' . $search . '%')
@@ -248,7 +256,7 @@ final class FinalUiReadModel
      * Semua kontrak milik Owner (maks. 500) untuk tabel klasik ber-paging di browser,
      * lengkap dengan status inspeksi dan status kasus deposit.
      */
-    public function ownerRentalList(int $ownerId, ?string $search = null): Collection
+    public function ownerRentalList(int $ownerId, ?string $search = null, ?string $tab = null): Collection
     {
         $inspectionSummary = DB::table('inspections')
             ->select('rental_id')
@@ -263,6 +271,8 @@ final class FinalUiReadModel
             ->leftJoinSub($inspectionSummary, 'ins', fn ($q) => $q->on('ins.rental_id', '=', 'r.id'))
             ->leftJoin('deposit_cases as dc', 'dc.rental_id', '=', 'r.id')
             ->where('r.owner_id', $ownerId)
+            ->when(isset(self::RENTAL_TABS[$tab ?? '']), fn ($q) =>
+                $q->whereIn('r.status', self::RENTAL_TABS[$tab]))
             ->when($search !== null && $search !== '', fn ($q) =>
                 $q->where(fn ($sub) => $sub
                     ->where('r.rental_code', 'like', '%' . $search . '%')
