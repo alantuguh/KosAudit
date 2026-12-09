@@ -14,6 +14,8 @@
         $inspection->status === 'completed' => ['Final', 'success', 'task_alt'],
         default => ['Draft', 'warning', 'edit_note'],
     };
+    $startReached = $rental->start_date !== null
+        && $rental->start_date->toDateString() <= now('Asia/Jakarta')->toDateString();
     $endReached = $rental->end_date !== null
         && $rental->end_date->toDateString() <= now('Asia/Jakarta')->toDateString();
     $fmt = fn ($d, $f = 'd M Y') => $d ? \Carbon\Carbon::parse($d)->timezone('Asia/Jakarta')->locale('id')->translatedFormat($f) : '—';
@@ -39,6 +41,10 @@
         <x-glass-button :href="route('sewa.edit', $rental)" variant="primary" :block="false">
             <span class="material-symbols-outlined" aria-hidden="true">edit</span>
             Ubah Kontrak
+        </x-glass-button>
+        <x-glass-button type="button" variant="danger" :block="false" data-modal-open="modal-batal-kontrak">
+            <span class="material-symbols-outlined" aria-hidden="true">cancel</span>
+            Batalkan Kontrak
         </x-glass-button>
         @endif
     </x-slot:actions>
@@ -80,7 +86,18 @@
             <div><dt>Dibatalkan</dt><dd class="ui-num">{{ $fmt($rental->cancelled_at, 'd M Y H:i') }}</dd></div>
             @endif
             <div><dt>Catatan</dt><dd class="whitespace-pre-line">{{ $rental->notes ?: '-' }}</dd></div>
+            <div><dt>Kebijakan deposit</dt><dd>
+                @if ($rental->policy_accepted_at)
+                <x-glass-badge tone="success" icon="verified">Disetujui penghuni {{ $fmt($rental->policy_accepted_at, 'd M Y H:i') }}</x-glass-badge>
+                @else
+                <x-glass-badge tone="warning" icon="hourglass_top">Menunggu persetujuan penghuni</x-glass-badge>
+                @endif
+            </dd></div>
         </dl>
+        <details class="ui-disclosure">
+            <summary><span class="material-symbols-outlined text-[18px]" aria-hidden="true">gavel</span>Lihat kebijakan deposit &amp; kerusakan kontrak ini</summary>
+            <p class="ui-policy ui-inset">{{ $rental->policy_snapshot ?: app(\App\Services\AppSettings::class)->contractPolicy() }}</p>
+        </details>
     </x-glass-card>
 
     <x-glass-card level="subtle" class="space-y-4 p-6">
@@ -96,7 +113,7 @@
             @endforeach
             <div>
                 <dt>Deposit</dt>
-                <dd><x-glass-badge :status="StatusLabel::deposit($depositCase?->status)" /></dd>
+                <dd><x-glass-badge :status="StatusLabel::depositDetailed($depositCase)" /></dd>
             </div>
             @if ($depositCase)
             <div><dt>Potongan</dt><dd class="ui-num ui-text-danger">&minus; {{ StatusLabel::rupiah($depositCase->deduction_total) }}</dd></div>
@@ -105,7 +122,7 @@
         </dl>
 
         <div class="flex flex-col gap-2">
-            @if ($status->value === 'scheduled' && $checkIn === null)
+            @if ($status->value === 'scheduled' && $checkIn === null && $startReached)
             <x-glass-button :href="route('inspeksi.checkin.create', $rental)" variant="primary">
                 <span class="material-symbols-outlined" aria-hidden="true">login</span>
                 Mulai Check-in
@@ -129,6 +146,9 @@
             @endif
         </div>
 
+        @if ($status->value === 'scheduled' && $checkIn === null && ! $startReached)
+        <p class="ui-caption">Check-in tersedia mulai {{ $fmt($rental->start_date, 'd F Y') }} (tanggal mulai sewa).</p>
+        @endif
         @if ($status->value === 'active' && ! $endReached)
         <p class="ui-caption">Check-out tersedia mulai tanggal selesai sewa.</p>
         @endif
@@ -136,23 +156,21 @@
 </div>
 
 @if ($editable)
-<x-glass-card level="subtle" class="space-y-4 p-6">
-    <div class="space-y-1">
-        <h2 class="ui-heading-md">Batalkan Kontrak</h2>
-        <p class="ui-body-sm">Kontrak Terjadwal dapat dibatalkan sebelum Check-in. Status kamar tidak berubah karena kamar masih Kosong.</p>
-    </div>
-
-    <form action="{{ route('sewa.cancel', $rental) }}" method="POST" class="ui-modal-form" data-submit-once
-        onsubmit="return confirm(@js('Batalkan kontrak ' . $rental->rental_code . '? Tindakan ini tidak dapat diurungkan.'))">
+{{-- Batalkan kontrak: dibuka dari tombol "Batalkan Kontrak" di atas (sama seperti di daftar Kontrak Sewa) --}}
+<x-glass-modal id="modal-batal-kontrak" title="Batalkan Kontrak"
+    :description="'Kontrak ' . $rental->rental_code . ' akan dibatalkan. Kontrak Terjadwal dapat dibatalkan sebelum Check-in; status kamar tidak berubah karena kamar masih Kosong. Tindakan ini tidak dapat diurungkan.'"
+    :open="$errors->has('reason') || $errors->has('rental')">
+    <form action="{{ route('sewa.cancel', $rental) }}" method="POST" class="ui-modal-form" data-submit-once>
         @csrf
         <x-glass-textarea label="Alasan pembatalan (opsional)" id="reason" name="reason" rows="2" maxlength="500" />
-        <div>
+        <div class="ui-modal-footer">
+            <x-glass-button type="button" variant="secondary" :block="false" data-modal-close>Kembali</x-glass-button>
             <x-glass-button type="submit" variant="danger" :block="false">
                 <span class="material-symbols-outlined" aria-hidden="true">cancel</span>
                 Batalkan Kontrak
             </x-glass-button>
         </div>
     </form>
-</x-glass-card>
+</x-glass-modal>
 @endif
 @endsection

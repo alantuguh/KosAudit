@@ -188,6 +188,8 @@ final class FinalQaJourneyTest extends TestCase
             'amount' => 425000,
             'reference' => 'QA-TRANSFER-' . Str::upper(Str::random(10)),
             'transferred_on' => now('Asia/Jakarta')->toDateString(),
+            // Bukti transfer wajib agar Penghuni dapat memverifikasi pembayaran.
+            'proof' => \Illuminate\Http\UploadedFile::fake()->image('bukti-transfer.jpg', 600, 800),
         ])->assertRedirect(route('deposit.audit.show', ['rental' => $f['rental']->id]));
         $this->assertDatabaseHas('deposit_cases', [
             'id' => $caseId, 'status' => 'paid', 'paid_amount' => 425000,

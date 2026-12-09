@@ -74,7 +74,7 @@
         $rekening = $tenant->maskedBankAccount();
         $status = $contract
             ? ($contract->status === 'active' ? 'Aktif' : StatusLabel::rental($contract->status))
-            : 'Belum ada kontrak sewa';
+            : 'Belum Berkontrak';
         $tags = trim(($contract ? 'kontrak ' : '') . ($tenant->activated_at ? '' : 'pending'));
     @endphp
     <tr data-tags="{{ $tags }}">
@@ -82,8 +82,8 @@
             <div class="flex items-center gap-3">
                 <x-glass-avatar :name="$tenant->name" :tone="$tenant->activated_at ? 'brand' : 'warning'" />
                 <div class="min-w-0">
-                    <a href="{{ route('penghuni.show', $tenant) }}" class="font-semibold leading-tight">{{ $tenant->name }}</a>
-                    <p class="ui-caption">{{ $tenant->email }}</p>
+                    <a href="{{ route('penghuni.show', $tenant) }}" class="block max-w-[8.5rem] truncate font-semibold leading-tight" title="{{ $tenant->name }}">{{ $tenant->name }}</a>
+                    <p class="ui-caption max-w-[8.5rem] truncate" title="{{ $tenant->email }}">{{ $tenant->email }}</p>
                 </div>
             </div>
         </td>
@@ -91,7 +91,7 @@
         <td data-label="Kamar">
             @if ($contract)
             <a href="{{ route('kamar.show', $contract->room_number) }}" class="ui-link">Kamar {{ $contract->room_number }}</a>
-            <span class="ui-caption block ui-num">{{ $contract->rental_code }}</span>
+            <span class="ui-caption block ui-num max-w-[7rem] truncate" title="{{ $contract->rental_code }}">{{ $contract->rental_code }}</span>
             @else
             <span class="ui-text-muted">Belum ditetapkan</span>
             @endif
@@ -138,20 +138,15 @@
         </td>
 
         <td class="ui-cell-end">
-            <div class="flex flex-wrap justify-end gap-2">
-                <x-glass-button :href="route('penghuni.show', $tenant)" variant="secondary" size="sm" :block="false">
-                    <span class="material-symbols-outlined" aria-hidden="true">visibility</span>
-                    Detail
-                </x-glass-button>
-                <x-glass-button :href="route('penghuni.edit', $tenant)" variant="secondary" size="sm" :block="false">
-                    <span class="material-symbols-outlined" aria-hidden="true">edit</span>
-                    Ubah
-                </x-glass-button>
-            </div>
+            {{-- Edit & Arsip ada di halaman Detail Penghuni --}}
+            <a href="{{ route('penghuni.show', $tenant) }}" class="ui-tool-btn" aria-label="Detail penghuni {{ $tenant->name }}">
+                <span class="material-symbols-outlined" aria-hidden="true">visibility</span>Detail
+            </a>
         </td>
     </tr>
     @endforeach
 </x-glass-table>
+
 @endif
 
 {{-- Modal: undang penghuni --}}

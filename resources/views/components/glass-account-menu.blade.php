@@ -46,6 +46,23 @@ $peran = ($user->isOwner() ? 'Pemilik' : 'Penghuni') . ' • ' . config('kosaudi
         </div>
 
         <div class="ui-menu-section">
+            <a href="{{ route('profil.edit') }}" class="ui-menu-item">
+                <span class="material-symbols-outlined" aria-hidden="true">manage_accounts</span>
+                Profil &amp; Password
+            </a>
+        </div>
+
+        @if ($user->isTenant())
+        <div class="ui-menu-section">
+            <p class="ui-menu-label">Tampilan</p>
+            <a href="{{ route('tampilan.switch', ['mode' => 'mobile']) }}" class="ui-menu-item">
+                <span class="material-symbols-outlined" aria-hidden="true">smartphone</span>
+                Tampilan Mobile
+            </a>
+        </div>
+        @endif
+
+        <div class="ui-menu-section">
             <form method="POST" action="{{ route('logout') }}">
                 @csrf
                 <button type="submit" class="ui-menu-item ui-menu-item-danger">

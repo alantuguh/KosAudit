@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Web;
 
 use App\Http\Controllers\Controller;
+use App\Services\AppSettings;
 use App\Services\DepositAuditService;
+use App\Support\DepositDeadlines;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -24,6 +26,8 @@ final class DepositTenantController extends Controller
         $tenant = $request->user();
 
         abort_unless($tenant?->isTenant() ?? false, 403);
+
+        DepositDeadlines::sweepIfDue();
 
         $cases = DB::table('deposit_cases as dc')
             ->join('rentals as r', 'r.id', '=', 'dc.rental_id')
@@ -59,6 +63,8 @@ final class DepositTenantController extends Controller
 
         // Hanya akun penghuni yang boleh mengakses.
         abort_unless($tenant?->isTenant() ?? false, 403);
+
+        DepositDeadlines::sweepIfDue();
 
         // Service tetap bertanggung jawab memverifikasi
         // kepemilikan kasus deposit.
@@ -105,7 +111,24 @@ final class DepositTenantController extends Controller
                 ->first()
             : null;
 
+        // Riwayat seluruh revisi resmi + seluruh keberatan untuk transparansi.
+        $versions = DB::table('deposit_versions')->where('deposit_case_id', $audit->id)
+            ->orderBy('revision_no')->get();
+        $disputes = DB::table('deposit_disputes')->where('deposit_case_id', $audit->id)
+            ->orderBy('revision_no')->get();
+        $comments = DB::table('deposit_finding_comments as c')->join('users as u', 'u.id', '=', 'c.user_id')
+            ->where('c.deposit_case_id', $audit->id)->orderBy('c.id')
+            ->get(['c.*', 'u.name as author', 'u.role as author_role'])->groupBy('sort_order');
+        $settings = app(AppSettings::class);
+        $findingOrders = DB::table('deposit_findings')->where('deposit_case_id', $audit->id)
+            ->get(['id', 'sort_order', 'item_name_snapshot']);
+
         return view('deposit.tenant.show', [
+            'findingOrders' => $findingOrders,
+            'versions' => $versions,
+            'disputes' => $disputes,
+            'comments' => $comments,
+            'settings' => $settings,
             'audit' => $audit,
             'rental' => $rental,
             'version' => $version,
@@ -176,13 +199,16 @@ final class DepositTenantController extends Controller
                 'max:3072',
                 'dimensions:max_width=6000,max_height=6000',
             ],
+            'finding_ids' => ['nullable', 'array', 'max:100'],
+            'finding_ids.*' => ['integer'],
         ]);
 
         $service->dispute(
             $tenant,
             $case,
             $data['reason'],
-            $request->file('photo')
+            $request->file('photo'),
+            array_map('intval', $data['finding_ids'] ?? [])
         );
 
         return redirect()
@@ -193,5 +219,26 @@ final class DepositTenantController extends Controller
                 'success',
                 'Keberatan diterima dan menunggu tanggapan Owner.'
             );
+    }
+
+    /** Penghuni mengonfirmasi dana deposit sudah diterima. */
+    public function received(Request $request, int $case, DepositAuditService $service): RedirectResponse
+    {
+        abort_unless($request->user()?->isTenant() ?? false, 403);
+        $service->confirmReceived($request->user(), $case);
+
+        return redirect()->route('deposit.tenant.show', ['case' => $case])
+            ->with('success', 'Terima kasih. Penerimaan dana deposit telah dikonfirmasi.');
+    }
+
+    /** Penghuni melaporkan dana belum diterima. */
+    public function notReceived(Request $request, int $case, DepositAuditService $service): RedirectResponse
+    {
+        abort_unless($request->user()?->isTenant() ?? false, 403);
+        $data = $request->validate(['note' => ['required', 'string', 'min:10', 'max:1000']]);
+        $service->reportNotReceived($request->user(), $case, $data['note']);
+
+        return redirect()->route('deposit.tenant.show', ['case' => $case])
+            ->with('success', 'Laporan dikirim ke pengelola untuk dicek ulang.');
     }
 }

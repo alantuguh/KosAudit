@@ -90,10 +90,10 @@ $itemsError = $errors->first('items') ?: $errors->first('items.*');
     search-placeholder="Cari nomor, tipe, fasilitas..."
     info-label="kamar"
     :filters="[
-        'all' => 'Semua (' . $roomSummary['total'] . ')',
-        'status-terisi' => 'Terisi (' . $roomSummary['occupied'] . ')',
-        'status-kosong' => 'Kosong (' . $roomSummary['available'] . ')',
-        'status-perbaikan' => 'Perbaikan (' . $roomSummary['repair'] . ')',
+        'all' => 'Semua',
+        'status-terisi' => 'Terisi',
+        'status-kosong' => 'Kosong',
+        'status-perbaikan' => 'Butuh Perbaikan',
     ]">
     <x-slot:controls>
         @if (count($lantaiOptions) > 1)
@@ -239,7 +239,7 @@ $itemsError = $errors->first('items') ?: $errors->first('items.*');
             </legend>
 
             @if ($masterItems->isEmpty())
-            <p class="ui-inset ui-body-sm">Belum ada master item. Item dapat ditambahkan setelah master item tersedia.</p>
+            <p class="ui-inset ui-body-sm">Belum ada barang inventaris. Tambahkan dulu di menu <a href="{{ route('barang.index') }}" class="ui-link">Barang Inventaris</a>.</p>
             @else
             <div class="ui-inset ui-picker" data-picker>
                 @foreach ($masterItems as $index => $item)
@@ -270,7 +270,7 @@ $itemsError = $errors->first('items') ?: $errors->first('items.*');
             @if ($itemsError)
             <p class="ui-field-error">{{ $itemsError }}</p>
             @else
-            <p class="ui-hint">Centang item yang ada di kamar, lalu atur jumlahnya.</p>
+            <p class="ui-hint">Centang item yang ada di kamar, lalu atur jumlahnya. Barang belum ada? Kelola di <a href="{{ route('barang.index') }}" class="ui-link">Barang Inventaris</a>.</p>
             @endif
         </fieldset>
 

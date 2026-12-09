@@ -222,6 +222,13 @@ function init(card) {
         });
     });
 
+    // Filter awal dari URL, mis. /kamar?filter=status-perbaikan (dari kartu dashboard).
+    const presetFilter = new URLSearchParams(window.location.search).get("filter");
+    const presetButton = presetFilter && filters.find((b) => b.dataset.filter === presetFilter);
+    if (presetButton) {
+        presetButton.click();
+    }
+
     selectFilters.forEach((select) => {
         select.addEventListener("change", () => {
             state.page = 1;

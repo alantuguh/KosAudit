@@ -110,6 +110,8 @@ class RentalService
             $rental->owner_id = $owner->id;
             $rental->rental_code = 'KOS-' . Str::ulid();
             $rental->status = RentalStatus::Scheduled;
+            // Kebijakan deposit & kerusakan yang berlaku disalin ke kontrak agar tidak berubah diam-diam.
+            $rental->policy_snapshot = app(\App\Services\AppSettings::class)->contractPolicy();
 
             $rental->save();
 

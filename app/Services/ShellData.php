@@ -28,6 +28,16 @@ final class ShellData
         return max(1, (int) config('kosaudit.deposit_sla_hours', 24));
     }
 
+    /** Jumlah notifikasi belum dibaca (badge sidebar). */
+    public function unreadCount(User $user): int
+    {
+        try {
+            return $this->memo['unread.' . $user->id] ??= (int) $user->unreadNotifications()->count();
+        } catch (\Throwable) {
+            return 0;
+        }
+    }
+
     public function totalRooms(): int
     {
         return $this->memo['rooms'] ??= (int) DB::table('rooms')->whereNull('deleted_at')->count();
@@ -109,8 +119,9 @@ final class ShellData
             ->join('rentals as r', 'r.id', '=', 'dc.rental_id')
             ->join('rooms as k', 'k.id', '=', 'r.room_id')
             ->where('dc.owner_id', $ownerId)
-            ->whereIn('dc.status', ['disputed', 'draft', 'approved'])
-            ->select('dc.status', 'dc.rental_id', 'dc.updated_at', 'dc.refund_amount', 'u.name', 'k.room_number')
+            ->where(fn ($q) => $q->whereIn('dc.status', ['disputed', 'draft', 'approved'])
+                ->orWhere(fn ($p) => $p->where('dc.status', 'paid')->whereNull('dc.tenant_received_at')->whereNotNull('dc.tenant_receipt_issue')))
+            ->select('dc.status', 'dc.rental_id', 'dc.updated_at', 'dc.refund_amount', 'dc.approval_source', 'dc.tenant_receipt_issue', 'u.name', 'k.room_number')
             ->orderByDesc('dc.updated_at')
             ->limit(20)
             ->get();
@@ -122,8 +133,13 @@ final class ShellData
                     'title' => "Keberatan dari {$c->name}",
                     'body' => "Kamar {$c->room_number} menunggu tanggapan Anda.", 'url' => $url, 'at' => $c->updated_at],
                 'approved' => ['icon' => 'payments', 'tone' => 'success',
-                    'title' => "{$c->name} menyetujui rincian deposit",
-                    'body' => 'Catat transfer ' . $this->rupiah((int) $c->refund_amount) . " untuk Kamar {$c->room_number}.", 'url' => $url, 'at' => $c->updated_at],
+                    'title' => $c->approval_source === 'timeout'
+                        ? "Deposit Kamar {$c->room_number} disetujui otomatis • Menunggu transfer"
+                        : "{$c->name} menyetujui rincian • Menunggu transfer",
+                    'body' => 'Transfer ' . $this->rupiah((int) $c->refund_amount) . ' lalu catat beserta bukti transfernya.', 'url' => $url, 'at' => $c->updated_at],
+                'paid' => ['icon' => 'error', 'tone' => 'danger',
+                    'title' => "{$c->name}: dana deposit belum diterima",
+                    'body' => "Kamar {$c->room_number} • cek ulang transfer Anda.", 'url' => $url, 'at' => $c->updated_at],
                 default => ['icon' => 'edit_note', 'tone' => 'warning',
                     'title' => "Audit deposit Kamar {$c->room_number} masih draft",
                     'body' => "Verifikasi temuan lalu kirim rincian ke {$c->name}.", 'url' => $url, 'at' => $c->updated_at],
@@ -182,7 +198,7 @@ final class ShellData
             ->where('dc.tenant_id', $tenant->id)
             ->where('dc.revision_no', '>', 0)
             ->whereIn('dc.status', ['awaiting_tenant', 'paid', 'disputed', 'approved'])
-            ->select('dc.id', 'dc.status', 'dc.refund_amount', 'dc.paid_amount', 'dc.updated_at', 'k.room_number')
+            ->select('dc.id', 'dc.status', 'dc.refund_amount', 'dc.paid_amount', 'dc.updated_at', 'dc.approval_source', 'dc.tenant_received_at', 'k.room_number')
             ->orderByDesc('dc.updated_at')
             ->limit(10)
             ->get();
@@ -193,12 +209,16 @@ final class ShellData
                 'awaiting_tenant' => ['icon' => 'fact_check', 'tone' => 'warning',
                     'title' => 'Rincian deposit menunggu persetujuan Anda',
                     'body' => 'Nominal kembali ' . $this->rupiah((int) $c->refund_amount) . " untuk Kamar {$c->room_number}.", 'url' => $url, 'at' => $c->updated_at],
-                'paid' => ['icon' => 'payments', 'tone' => 'success',
-                    'title' => 'Deposit telah ditransfer',
-                    'body' => $this->rupiah((int) ($c->paid_amount ?? $c->refund_amount)) . ' dicatat oleh pengelola.', 'url' => $url, 'at' => $c->updated_at],
+                'paid' => $c->tenant_received_at
+                    ? ['icon' => 'task_alt', 'tone' => 'success',
+                        'title' => 'Proses deposit selesai',
+                        'body' => $this->rupiah((int) ($c->paid_amount ?? $c->refund_amount)) . ' sudah Anda konfirmasi diterima.', 'url' => $url, 'at' => $c->updated_at]
+                    : ['icon' => 'payments', 'tone' => 'warning',
+                        'title' => 'Deposit ditransfer • Konfirmasi penerimaan',
+                        'body' => $this->rupiah((int) ($c->paid_amount ?? $c->refund_amount)) . ' sudah ditransfer. Cek bukti transfer lalu konfirmasi.', 'url' => $url, 'at' => $c->updated_at],
                 'approved' => ['icon' => 'schedule', 'tone' => 'info',
-                    'title' => 'Persetujuan Anda diterima',
-                    'body' => 'Pengelola akan mencatat transfer deposit.', 'url' => $url, 'at' => $c->updated_at],
+                    'title' => $c->approval_source === 'timeout' ? 'Disetujui otomatis • Menunggu transfer' : 'Disetujui • Menunggu transfer',
+                    'body' => 'Dana belum ditransfer. Pengelola akan mentransfer dan mengunggah bukti.', 'url' => $url, 'at' => $c->updated_at],
                 default => ['icon' => 'forum', 'tone' => 'neutral',
                     'title' => 'Keberatan Anda sedang ditinjau',
                     'body' => "Pengelola akan menanggapi keberatan Kamar {$c->room_number}.", 'url' => $url, 'at' => $c->updated_at],
@@ -219,6 +239,15 @@ final class ShellData
                 'title' => "Kontrak Kamar {$r->room_number} terjadwal",
                 'body' => 'Mulai ' . CarbonImmutable::parse($r->start_date)->locale('id')->translatedFormat('d F Y') . '.',
                 'url' => route('portal.dashboard'), 'at' => $r->updated_at]);
+        }
+
+        $policyPending = DB::table('rentals')->where('tenant_id', $tenant->id)
+            ->whereIn('status', ['draft', 'scheduled', 'active'])->whereNull('policy_accepted_at')->exists();
+        if ($policyPending) {
+            $items->push(['icon' => 'gavel', 'tone' => 'warning',
+                'title' => 'Setujui kebijakan deposit & kerusakan',
+                'body' => 'Kebijakan kontrak perlu Anda setujui sebelum masa sewa.',
+                'url' => route('portal.dashboard') . '#kebijakan', 'at' => null]);
         }
 
         if ($tenant->maskedBankAccount() === null && DB::table('rentals')->where('tenant_id', $tenant->id)->exists()) {

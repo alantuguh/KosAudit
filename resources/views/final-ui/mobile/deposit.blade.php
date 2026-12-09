@@ -23,9 +23,9 @@
 <x-glass-card level="subtle" class="p-5">
     <div>
         <ol class="ui-steps" aria-label="Tahap pengembalian deposit">
-            @foreach (['Audit selesai', 'Konfirmasi Anda', 'Pencairan'] as $i => $label)
-            <li class="ui-step" data-state="{{ $stage === 3 || $i < $stage ? 'done' : ($i === $stage ? 'current' : 'todo') }}">
-                <span class="ui-step-dot"><span class="material-symbols-outlined" aria-hidden="true">{{ $stage === 3 || $i < $stage ? 'check' : ['fact_check', 'touch_app', 'payments'][$i] }}</span></span>
+            @foreach (TP::STEPS as $i => $label)
+            <li class="ui-step" data-state="{{ $i < $stage ? 'done' : ($i === $stage ? 'current' : 'todo') }}">
+                <span class="ui-step-dot"><span class="material-symbols-outlined" aria-hidden="true">{{ $i < $stage ? 'check' : TP::STEP_ICONS[$i] }}</span></span>
                 {{ $label }}
             </li>
             @endforeach
@@ -35,7 +35,7 @@
 
 <x-glass-card level="subtle" class="space-y-4 p-5">
     <div>
-        <p class="ui-eyebrow">{{ $deposit ? 'Estimasi Pengembalian Bersih' : 'Deposit Awal' }}</p>
+        <p class="ui-eyebrow">{{ $deposit ? ($deposit->status === 'paid' ? 'Dana Dikembalikan' : 'Estimasi Pengembalian Bersih') : 'Deposit Awal' }}</p>
         <p class="ui-amount">{{ StatusLabel::rupiah($deposit ? ($deposit->status === 'paid' ? $deposit->paid_amount : $deposit->refund_amount) : $rental->deposit_amount) }}</p>
     </div>
     <div>
@@ -43,10 +43,14 @@
             <div><dt>Deposit awal</dt><dd class="ui-num">{{ StatusLabel::rupiah($deposit->deposit_amount ?? $rental->deposit_amount) }}</dd></div>
             @if ($deposit)
             <div><dt>Total potongan</dt><dd class="ui-num ui-text-danger">&minus; {{ StatusLabel::rupiah($deposit->deduction_total) }}</dd></div>
-            <div><dt>Status</dt><dd><x-glass-badge :status="StatusLabel::depositForTenant($deposit->status)" /></dd></div>
+            <div><dt>Status</dt><dd><x-glass-badge :status="StatusLabel::depositDetailed($deposit, true)" /></dd></div>
+            <div><dt>Pembayaran</dt><dd>{{ $deposit->status === 'paid' ? ($deposit->tenant_received_at ? 'Dana diterima' : 'Sudah ditransfer') : 'Belum ditransfer' }}</dd></div>
             @endif
         </dl>
     </div>
+    @if ($deposit)
+    @include('deposit.partials.deadline', ['case' => $deposit])
+    @endif
     @unless ($deposit)
     <div class="ui-callout ui-tone-info">
         <span class="material-symbols-outlined" aria-hidden="true">info</span>
@@ -73,7 +77,7 @@
                 @if ($line['decision'] === 'charged')
                 <span class="ui-num ui-text-danger text-sm font-semibold">{{ StatusLabel::rupiah($line['amount']) }}</span>
                 @else
-                <x-glass-badge tone="success">Ditanggung pemilik</x-glass-badge>
+                <x-glass-badge :tone="$line['decision'] === 'wear' ? 'info' : 'success'">{{ StatusLabel::decision($line['decision']) }}</x-glass-badge>
                 @endif
             </div>
             <p class="ui-caption">{{ StatusLabel::condition($line['initial_condition']) }} → {{ StatusLabel::condition($line['final_condition']) }}</p>
@@ -110,7 +114,7 @@
         <input type="hidden" name="confirm" value="1">
         <x-glass-button type="submit" variant="primary">
             <span class="material-symbols-outlined" aria-hidden="true">check_circle</span>
-            Setuju &amp; Cairkan {{ StatusLabel::rupiah($deposit->refund_amount) }}
+            Setujui Rincian • Kembali {{ StatusLabel::rupiah($deposit->refund_amount) }}
         </x-glass-button>
         <x-glass-button :href="route('deposit.tenant.show', ['case' => $deposit->id]) . '#keberatan'" variant="secondary">
             Ajukan Keberatan
@@ -118,6 +122,24 @@
     </form>
 </x-glass-card>
 @elseif ($deposit)
+@if ($deposit->status === 'paid' && ! $deposit->tenant_received_at)
+<x-glass-card level="subtle" class="space-y-3 p-5">
+    <p class="ui-body-sm">Pengelola sudah mentransfer deposit. Periksa bukti transfer, lalu konfirmasi bila dana sudah masuk ke rekening Anda.</p>
+    @if ($deposit->transfer_proof_path)
+    <x-glass-button :href="route('deposit.transfer.proof', ['case' => $deposit->id])" variant="secondary" target="_blank">
+        <span class="material-symbols-outlined" aria-hidden="true">receipt_long</span>
+        Lihat Bukti Transfer
+    </x-glass-button>
+    @endif
+    <form method="POST" action="{{ route('deposit.tenant.received', ['case' => $deposit->id]) }}" data-submit-once>
+        @csrf
+        <x-glass-button type="submit" variant="primary">
+            <span class="material-symbols-outlined" aria-hidden="true">verified</span>
+            Dana Sudah Saya Terima
+        </x-glass-button>
+    </form>
+</x-glass-card>
+@endif
 <x-glass-button :href="route('deposit.tenant.show', ['case' => $deposit->id])" variant="secondary">
     <span class="material-symbols-outlined" aria-hidden="true">receipt_long</span>
     Buka Rincian Lengkap

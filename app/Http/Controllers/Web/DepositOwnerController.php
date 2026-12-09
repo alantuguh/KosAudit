@@ -6,7 +6,9 @@ namespace App\Http\Controllers\Web;
 
 use App\Http\Controllers\Controller;
 use App\Models\Rental;
+use App\Services\AppSettings;
 use App\Services\DepositAuditService;
+use App\Support\DepositDeadlines;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -26,6 +28,8 @@ final class DepositOwnerController extends Controller
             $owner?->isOwner() ?? false,
             403
         );
+
+        DepositDeadlines::sweepIfDue();
 
         $rentals = DB::table('rentals as r')
             ->join(
@@ -70,6 +74,9 @@ final class DepositOwnerController extends Controller
                 'dc.refund_amount',
                 'dc.deduction_total',
                 'dc.paid_amount',
+                'dc.response_due_at',
+                'dc.approval_source',
+                'dc.tenant_received_at',
                 'r.actual_checkout_at'
             )
             ->orderByDesc('r.id')
@@ -98,6 +105,8 @@ final class DepositOwnerController extends Controller
             (int) $rental->owner_id === (int) $owner->id,
             403
         );
+
+        DepositDeadlines::sweepIfDue();
 
         $case = DB::table('deposit_cases')
             ->where('rental_id', $rental->id)
@@ -146,6 +155,20 @@ final class DepositOwnerController extends Controller
             ->whereIn('inspection_item_id', $itemIds)->orderBy('id')
             ->get(['id', 'inspection_item_id'])->groupBy('inspection_item_id');
         $tenantUser = \App\Models\User::find($rental->tenant_id);
+        $disputes = $case
+            ? DB::table('deposit_disputes')->where('deposit_case_id', $case->id)->orderBy('revision_no')->get()
+            : collect();
+        $comments = $case
+            ? DB::table('deposit_finding_comments as c')->join('users as u', 'u.id', '=', 'c.user_id')
+                ->where('c.deposit_case_id', $case->id)->orderBy('c.id')
+                ->get(['c.*', 'u.name as author', 'u.role as author_role'])->groupBy('sort_order')
+            : collect();
+        $corrections = DB::table('inspection_corrections as ic')
+            ->join('inspections as i', 'i.id', '=', 'ic.inspection_id')
+            ->join('users as u', 'u.id', '=', 'ic.corrected_by')
+            ->where('i.rental_id', $rental->id)->orderByDesc('ic.id')
+            ->get(['ic.*', 'i.type as inspection_type', 'u.name as author']);
+        $settings = app(AppSettings::class);
 
         return view('deposit.owner.show', compact(
             'itemNotes',
@@ -158,7 +181,11 @@ final class DepositOwnerController extends Controller
             'findings',
             'versions',
             'dispute',
-            'disputePhoto'
+            'disputePhoto',
+            'disputes',
+            'comments',
+            'corrections',
+            'settings'
         ));
     }
 
@@ -207,7 +234,18 @@ final class DepositOwnerController extends Controller
         $data = $request->validate([
             'decision' => [
                 'required',
-                'in:pending,waived,charged',
+                'in:pending,waived,charged,wear',
+            ],
+
+            'missing_verification' => [
+                'nullable',
+                'in:confirmed,found',
+            ],
+
+            'missing_note' => [
+                'nullable',
+                'string',
+                'max:1000',
             ],
 
             'estimated_replacement_cost' => [
@@ -340,6 +378,9 @@ final class DepositOwnerController extends Controller
         int $case,
         DepositAuditService $service
     ): RedirectResponse {
+        $refund = DB::table('deposit_cases')->where('id', $case)->value('refund_amount');
+        $zero = $refund !== null && (int) $refund === 0;
+
         $data = $request->validate([
             'amount' => [
                 'required',
@@ -347,12 +388,14 @@ final class DepositOwnerController extends Controller
                 'min:0',
             ],
 
-            'reference' => [
-                'required',
-                'string',
-                'min:6',
-                'max:120',
-            ],
+            // Deposit Rp0 diselesaikan tanpa transfer sehingga referensi & bukti tidak wajib.
+            'reference' => $zero
+                ? ['nullable', 'string', 'max:120']
+                : ['required', 'string', 'min:6', 'max:120'],
+
+            'proof' => $zero
+                ? ['nullable', 'file', 'mimes:jpg,jpeg,png,webp,pdf', 'max:4096']
+                : ['required', 'file', 'mimes:jpg,jpeg,png,webp,pdf', 'max:4096'],
 
             'transferred_on' => [
                 'required',
@@ -366,8 +409,9 @@ final class DepositOwnerController extends Controller
             $request->user(),
             $case,
             (int) $data['amount'],
-            $data['reference'],
-            $data['transferred_on']
+            (string) ($data['reference'] ?? ''),
+            $data['transferred_on'],
+            $request->file('proof')
         );
 
         $rentalId = (int) DB::table('deposit_cases')
@@ -380,8 +424,21 @@ final class DepositOwnerController extends Controller
             ])
             ->with(
                 'success',
-                'Pengembalian eksternal dicatat. ' .
-                'KosAudit tidak melakukan transfer uang otomatis.'
+                $zero
+                    ? 'Proses deposit diselesaikan tanpa transfer karena sisa deposit Rp0.'
+                    : 'Pengembalian eksternal dan bukti transfer dicatat. ' .
+                      'KosAudit tidak melakukan transfer uang otomatis.'
             );
+    }
+
+    /** Memperpanjang batas waktu respons Penghuni. */
+    public function extend(Request $request, int $case, DepositAuditService $service): RedirectResponse
+    {
+        $data = $request->validate(['days' => ['required', 'integer', 'min:1', 'max:14']]);
+        $service->extendDeadline($request->user(), $case, (int) $data['days']);
+        $rentalId = (int) DB::table('deposit_cases')->where('id', $case)->value('rental_id');
+
+        return redirect()->route('deposit.audit.show', ['rental' => $rentalId])
+            ->with('success', 'Batas waktu respons Penghuni diperpanjang ' . $data['days'] . ' hari.');
     }
 }

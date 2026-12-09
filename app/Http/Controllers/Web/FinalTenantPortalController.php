@@ -15,6 +15,7 @@ final class FinalTenantPortalController extends Controller
     {
         $tenant = $request->user();
         abort_unless($tenant?->isTenant() ?? false, 403);
+        \App\Support\DepositDeadlines::sweepIfDue();
         return ['tenant' => $tenant] + $data->tenantSnapshot((int) $tenant->id);
     }
 

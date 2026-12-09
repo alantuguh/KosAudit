@@ -72,6 +72,33 @@ function setDropdown(button, open) {
 
     panel.hidden = !open;
     button.setAttribute("aria-expanded", String(open));
+
+    if (open && panel.classList.contains("ui-menu-floating")) {
+        placeFloating(button, panel);
+    }
+}
+
+/*
+ * Menu baris tabel (.ui-menu-floating) dipindah ke <body> dan diposisikan fixed
+ * di dekat tombolnya, sehingga tidak terpotong oleh area gulir tabel.
+ * Terbuka ke atas bila ruang di bawah tidak cukup.
+ */
+function placeFloating(button, panel) {
+    const rect = button.getBoundingClientRect();
+    const width = panel.offsetWidth;
+    const height = panel.offsetHeight;
+    const gap = 6;
+
+    let left = rect.right - width;
+    left = Math.max(8, Math.min(left, window.innerWidth - width - 8));
+
+    const roomBelow = window.innerHeight - rect.bottom;
+    const top = roomBelow < height + gap + 8 && rect.top > height + gap + 8
+        ? rect.top - height - gap
+        : rect.bottom + gap;
+
+    panel.style.left = `${left}px`;
+    panel.style.top = `${top}px`;
 }
 
 function closeDropdowns(except = null) {
@@ -103,6 +130,9 @@ export function initUiBehaviours() {
 
         // Klik di luar panel dropdown yang terbuka -> tutup.
         if (!event.target.closest(".ui-menu")) {
+            closeDropdowns();
+        } else if (event.target.closest(".ui-menu-floating a, .ui-menu-floating [data-modal-open]")) {
+            // Pilih item menu baris (tautan / buka modal) -> tutup menunya.
             closeDropdowns();
         }
 
@@ -171,6 +201,23 @@ export function initUiBehaviours() {
         button.setAttribute("aria-controls", button.dataset.dropdown);
         button.setAttribute("aria-expanded", "false");
     });
+
+    // Menu baris tabel: pindahkan ke <body> agar posisi fixed tidak terpengaruh efek kaca.
+    document.querySelectorAll(".ui-menu-floating").forEach((panel) => {
+        document.body.appendChild(panel);
+    });
+
+    // Menu baris ditutup saat halaman/tabel digulir atau ukuran jendela berubah.
+    const closeFloating = () => {
+        document.querySelectorAll('[data-dropdown][aria-expanded="true"]').forEach((button) => {
+            const panel = document.getElementById(button.dataset.dropdown);
+            if (panel?.classList.contains("ui-menu-floating")) {
+                setDropdown(button, false);
+            }
+        });
+    };
+    window.addEventListener("scroll", closeFloating, true);
+    window.addEventListener("resize", closeFloating);
 
     document.addEventListener("kosaudit:theme-change", (event) => {
         syncThemeButtons(event.detail.preference);

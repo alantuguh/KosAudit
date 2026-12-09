@@ -20,6 +20,10 @@
          GOOGLE FONTS
          ======================================== --}}
 
+    {{-- Gambar latar dimuat lebih awal agar tidak berkedip saat pindah halaman --}}
+    <link rel="preload" as="image" href="{{ asset('images/bg_sudut.jpg') }}">
+    <meta name="view-transition" content="same-origin">
+
     <link
         rel="preconnect"
         href="https://fonts.googleapis.com">

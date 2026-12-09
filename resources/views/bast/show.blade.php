@@ -33,6 +33,21 @@
         .signs { display: grid; grid-template-columns: 1fr 1fr; gap: 32px; margin-top: 40px; text-align: center; }
         .signs .line { margin-top: 72px; border-top: 1px solid var(--ink); padding-top: 6px; font-weight: 700; }
         footer { margin-top: 32px; font-size: 12px; color: var(--muted); }
+        /* Layar HP: dokumen disusun atas-bawah, tabel bisa digeser. */
+        @media screen and (max-width: 640px) {
+            body { font-size: 12.5px; }
+            .toolbar { padding: 10px 12px; }
+            .toolbar a, .toolbar button { padding: 8px 12px; white-space: nowrap; }
+            .sheet { margin: 0; padding: 22px 16px; border: 0; border-radius: 0; }
+            header.doc { flex-direction: column; }
+            header.doc > div:last-child { text-align: left !important; }
+            h1 { font-size: 18px; }
+            dl { grid-template-columns: 1fr; gap: 2px; }
+            dt { margin-top: 8px; font-size: 11.5px; }
+            dd { overflow-wrap: anywhere; }
+            table { display: block; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+            .signs { gap: 16px; }
+        }
         @media print {
             body { background: #fff; }
             .toolbar { display: none; }

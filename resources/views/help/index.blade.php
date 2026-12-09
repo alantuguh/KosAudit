@@ -14,28 +14,33 @@
             ['login', 'Inspeksi Check-in', 'Nilai setiap item pada hari masuk, lalu unggah foto bukti kondisi awal.', route('inspeksi.index'), 'Daftar Inspeksi'],
             ['logout', 'Inspeksi Check-out', 'Mulai pada atau setelah tanggal akhir sewa. Item Lecet, Rusak, atau Hilang wajib berfoto; Rusak/Hilang wajib bercatatan.', route('inspeksi.index'), 'Daftar Inspeksi'],
             ['inventory_2', 'Komparasi kondisi', 'Bandingkan Check-in dan Check-out per item beserta fotonya.', route('inspeksi.komparasi'), 'Komparasi Inspeksi'],
-            ['account_balance_wallet', 'Audit & kembalikan deposit', 'Putuskan setiap temuan, kirim rincian, tanggapi keberatan, lalu catat transfer.', route('deposit.perhitungan'), 'Audit Deposit'],
+            ['account_balance_wallet', 'Audit & kembalikan deposit', 'Putuskan setiap temuan (dipotong, keausan wajar, atau tanpa potongan), kirim rincian, tanggapi keberatan, lalu catat transfer beserta buktinya.', route('deposit.perhitungan'), 'Audit Deposit'],
+            ['summarize', 'Laporan & riwayat', 'Rekap deposit per periode (PDF/CSV) dan jejak seluruh aktivitas tersedia di menu Laporan Deposit dan Riwayat Aktivitas.', route('laporan.deposit'), 'Laporan Deposit'],
         ]
         : [
+            ['gavel', 'Setujui kebijakan deposit', 'Baca dan setujui kebijakan deposit & kerusakan kontrak Anda di dashboard sebelum masa sewa.', route('portal.dashboard'), 'Dashboard'],
             ['person_pin', 'Pantau kontrak Anda', 'Dashboard menampilkan kamar, periode sewa, dan status inspeksi kontrak Anda.', route('portal.dashboard'), 'Dashboard'],
             ['fact_check', 'Lihat hasil inspeksi', 'Kondisi setiap barang saat Check-in dan Check-out tercatat beserta fotonya.', route('mobile.kondisi'), 'Kondisi Barang'],
             ['account_balance', 'Lengkapi rekening', 'Rekening dipakai pengelola saat mentransfer pengembalian deposit.', route('deposit.tenant.index') . '#rekening', 'Deposit Saya'],
-            ['task_alt', 'Setujui atau ajukan keberatan', 'Periksa rincian potongan. Setujui bila sesuai, atau ajukan keberatan dengan alasan dan foto.', route('deposit.tenant.index'), 'Deposit Saya'],
-            ['payments', 'Terima pengembalian', 'Setelah Anda menyetujui, pengelola mencatat transfer dan statusnya muncul di portal.', route('deposit.tenant.index'), 'Deposit Saya'],
+            ['task_alt', 'Setujui atau ajukan keberatan', 'Periksa rincian potongan sebelum batas waktu respons. Tanyakan item lewat Diskusi item, lalu setujui atau ajukan keberatan dengan alasan dan foto.', route('deposit.tenant.index'), 'Deposit Saya'],
+            ['payments', 'Terima pengembalian', 'Pengelola mentransfer dan mengunggah bukti transfer. Periksa buktinya, lalu tekan "Dana Sudah Saya Terima".', route('deposit.tenant.index'), 'Deposit Saya'],
         ];
 
     $faq = $isOwner
         ? [
             ['Mengapa tombol Check-out belum muncul?', 'Check-out hanya dapat dimulai untuk kontrak Aktif yang sudah Check-in, pada atau setelah tanggal akhir sewa.'],
-            ['Apakah potongan dihitung otomatis?', 'Tidak. Setiap temuan yang memburuk harus Anda putuskan: dikenakan (dengan alasan & nominal) atau dibebaskan.'],
+            ['Apakah potongan dihitung otomatis?', 'Tidak. Setiap temuan yang memburuk harus Anda putuskan: dipotong (dengan alasan, nominal & foto), keausan wajar (Rp0), atau tanpa potongan. Item yang hilang wajib diverifikasi ulang terlebih dahulu.'],
             ['Apa arti SLA Deposit ' . $slaHours . ' jam?', 'Target waktu untuk setiap langkah Anda: menerbitkan rincian setelah Check-out, menanggapi keberatan, dan mencatat transfer setelah disetujui. Kasus yang melewati batas ditandai di sidebar.'],
+            ['Bagaimana jika penghuni tidak merespons?', 'Rincian memiliki batas waktu respons (atur di Pengaturan Kebijakan). Pengingat dikirim otomatis; bila lewat batas, rincian dianggap disetujui atau dapat Anda perpanjang.'],
+            ['Bagaimana jika ada salah input inspeksi?', 'Gunakan menu Koreksi di Daftar Inspeksi selama rincian deposit belum terbit. Nilai lama, alasan, dan pelaku koreksi tercatat.'],
             ['Bisakah rincian deposit diubah setelah dikirim?', 'Bisa melalui tanggapan atas keberatan penghuni. Setiap revisi tersimpan sebagai versi baru; versi lama tidak dihapus.'],
             ['Di mana foto bukti disimpan?', 'Di penyimpanan privat server, hanya dapat dibuka oleh Owner pemilik kontrak dan penghuninya.'],
         ]
         : [
             ['Kapan rincian deposit saya muncul?', 'Setelah pengelola menyelesaikan Check-out dan menerbitkan rincian potongan.'],
+            ['Berapa lama waktu saya untuk merespons?', 'Batas waktu tampil di halaman rincian deposit. Pengingat dikirim sebelum batas; tanpa respons, rincian dianggap disetujui sesuai kebijakan kontrak.'],
             ['Bagaimana jika saya tidak setuju?', 'Pilih Ajukan Keberatan, tuliskan alasan (dan foto bila ada). Pengelola akan menanggapi dan dapat merevisi rincian.'],
-            ['Apakah persetujuan bisa dibatalkan?', 'Tidak. Setelah disetujui, pengelola mentransfer sesuai nominal yang Anda setujui.'],
+            ['Apakah persetujuan bisa dibatalkan?', 'Tidak. Setelah disetujui, pengelola mentransfer sesuai nominal yang Anda setujui dan mengunggah bukti transfer untuk Anda periksa.'],
             ['Siapa yang bisa melihat foto kamar saya?', 'Hanya Anda dan pengelola kontrak Anda.'],
         ];
 @endphp
@@ -108,7 +113,8 @@
                 <li>Setiap potongan wajib memiliki alasan tertulis dan foto bukti Check-out pada item terkait.</li>
                 <li>Potongan tidak boleh melebihi estimasi biaya perbaikan maupun nilai deposit.</li>
                 <li>Penghuni berhak mengajukan keberatan sebelum menyetujui; setiap revisi tersimpan.</li>
-                <li>Pengembalian ditransfer ke rekening yang tercatat setelah penghuni menyetujui rincian.</li>
+                <li>Barang yang tidak ditemukan saat Check-out wajib diverifikasi ulang sebelum dianggap hilang.</li>
+                <li>Pengembalian ditransfer ke rekening yang tercatat setelah penghuni menyetujui rincian, disertai bukti transfer.</li>
             </ul>
         </x-glass-card>
     </div>

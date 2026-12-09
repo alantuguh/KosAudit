@@ -16,9 +16,16 @@ use Illuminate\View\View;
 
 class CheckInController extends Controller
 {
-    public function create(Request $request, Rental $rental): View
+    public function create(Request $request, Rental $rental): View|RedirectResponse
     {
         abort_unless($request->user()?->isOwner() ?? false, 403);
+        abort_unless((int) $rental->owner_id === (int) $request->user()->id, 403);
+
+        // Formulir Check-in hanya untuk kontrak Terjadwal; kontrak lain diarahkan ke detailnya.
+        if ($rental->getRawOriginal('status') !== 'scheduled') {
+            return redirect()->route('sewa.show', $rental)
+                ->with('info', 'Check-in untuk kontrak ini sudah dilakukan atau kontrak tidak lagi Terjadwal.');
+        }
 
         $tenant = User::findOrFail($rental->tenant_id);
         $room = Room::with(['masterItems' => fn ($q) => $q->orderBy('master_items.name')])

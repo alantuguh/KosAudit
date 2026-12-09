@@ -1,5 +1,6 @@
 @php
     $user = auth()->user();
+    $unread = $shell->unreadCount($user);
 @endphp
 
 {{--
@@ -45,6 +46,10 @@
             Data Kamar
         </x-glass-nav-item>
 
+        <x-glass-nav-item :href="route('barang.index')" icon="chair" :active="request()->routeIs('barang.*')">
+            Barang Inventaris
+        </x-glass-nav-item>
+
         <x-glass-nav-item :href="route('penghuni.index')" icon="group" :active="request()->routeIs('penghuni.*')">
             Penghuni
         </x-glass-nav-item>
@@ -60,7 +65,7 @@
         <x-glass-nav-item
             :href="route('inspeksi.index')"
             icon="assignment_turned_in"
-            :active="request()->routeIs('inspeksi.index', 'inspeksi.create', 'inspeksi.checkin.*', 'inspeksi.checkout.*', 'inspeksi.evidence.*', 'inspeksi.bast')">
+            :active="request()->routeIs('inspeksi.index', 'inspeksi.create', 'inspeksi.checkin.*', 'inspeksi.checkout.*', 'inspeksi.evidence.*', 'inspeksi.bast', 'inspeksi.koreksi*')">
             Daftar Inspeksi
         </x-glass-nav-item>
 
@@ -70,6 +75,26 @@
 
         <x-glass-nav-item :href="route('deposit.perhitungan')" icon="account_balance_wallet" :active="request()->routeIs('deposit.*')">
             Audit Deposit
+        </x-glass-nav-item>
+
+        <x-glass-nav-item :href="route('laporan.deposit')" icon="summarize" :active="request()->routeIs('laporan.*')">
+            Laporan Deposit
+        </x-glass-nav-item>
+
+        <div class="ui-nav-section">
+            <span class="ui-eyebrow">Sistem</span>
+        </div>
+
+        <x-glass-nav-item :href="route('notifikasi.index')" icon="notifications" :active="request()->routeIs('notifikasi.*')" :badge="$unread">
+            Notifikasi
+        </x-glass-nav-item>
+
+        <x-glass-nav-item :href="route('aktivitas.index')" icon="history" :active="request()->routeIs('aktivitas.*')">
+            Riwayat Aktivitas
+        </x-glass-nav-item>
+
+        <x-glass-nav-item :href="route('pengaturan.edit')" icon="tune" :active="request()->routeIs('pengaturan.*')">
+            Pengaturan Kebijakan
         </x-glass-nav-item>
         @endif
 
@@ -86,9 +111,10 @@
             Deposit Saya
         </x-glass-nav-item>
 
-        <x-glass-nav-item :href="route('mobile.beranda')" icon="smartphone">
-            Tampilan Mobile
+        <x-glass-nav-item :href="route('notifikasi.index')" icon="notifications" :active="request()->routeIs('notifikasi.*')" :badge="$unread">
+            Notifikasi
         </x-glass-nav-item>
+
         @endif
     </nav>
 

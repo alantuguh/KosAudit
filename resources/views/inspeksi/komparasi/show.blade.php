@@ -46,7 +46,7 @@
     <x-glass-stat-card label="Ada Temuan" :value="$totals['memburuk']" unit="Item" icon="error" tone="danger"
         :subtitle="'Kondisi menurun' . ($totals['perlu_verifikasi'] ? ' • ' . $totals['perlu_verifikasi'] . ' perlu verifikasi' : '')" />
     <x-glass-stat-card label="Estimasi Beban" :value="$estimasi" icon="payments" tone="warning"
-        :subtitle="$case ? 'Diajukan ke deposit • ' . StatusLabel::deposit($case->status) : 'Mulai audit di Hitung Deposit'"
+        :subtitle="$case ? 'Status deposit • ' . StatusLabel::depositDetailed($case) : 'Mulai audit di Hitung Deposit'"
         class="col-span-2 lg:col-span-1" />
 </section>
 
@@ -59,7 +59,7 @@
         $biaya = $finding && $finding->decision === 'charged' ? (int) $finding->amount : 0;
         $biayaLabel = match (true) {
             $biaya > 0 => StatusLabel::rupiah($biaya),
-            $finding && $finding->decision === 'waived' => 'Dibebaskan',
+            $finding && in_array($finding->decision, ['waived', 'wear'], true) => StatusLabel::decision($finding->decision),
             $adaTemuan && $finding => 'Belum diputuskan',
             $adaTemuan => 'Belum diaudit',
             default => 'Tanpa biaya',

@@ -12,6 +12,10 @@
     $items = collect($items);
     $charged = $items->where('decision', 'charged');
     $stage = TP::stage($audit);
+    $orderOf = fn (array $item) => optional($findingOrders->firstWhere('id', $item['finding_id'] ?? 0) ?? $findingOrders->firstWhere('item_name_snapshot', $item['item']))->sort_order;
+    $decisionText = ['charged' => null, 'waived' => 'Tanpa Potongan', 'wear' => 'Keausan Wajar'];
+    $policy = $rental->policy_snapshot ?: $settings->contractPolicy();
+    $discussionOpen = ! ($audit->status === 'paid' && $audit->tenant_received_at);
     $rekening = auth()->user()->maskedBankAccount();
     $room = \Illuminate\Support\Facades\DB::table('rooms')->where('id', $rental->room_id)->value('room_number');
     $photoUrl = fn ($id) => route('deposit.evidence.photo', ['case' => $audit->id, 'photo' => $id]);
@@ -26,6 +30,10 @@
             <span class="material-symbols-outlined" aria-hidden="true">arrow_back</span>
             Deposit Saya
         </x-glass-button>
+        <x-glass-button :href="route('deposit.report.audit', ['case' => $audit->id, 'cetak' => 1])" variant="primary" :block="false" target="_blank">
+            <span class="material-symbols-outlined" aria-hidden="true">picture_as_pdf</span>
+            Unduh PDF
+        </x-glass-button>
     </x-slot:actions>
 </x-glass-page-header>
 
@@ -37,7 +45,7 @@
             <div class="flex flex-wrap items-center justify-between gap-3">
                 <div class="space-y-1">
                     <h2 class="ui-heading-md">Rincian Keputusan Barang</h2>
-                    <p class="ui-body-sm">Diambil dari revisi resmi yang dikirim pengelola. Setiap potongan disertai alasan dan foto.</p>
+                    <p class="ui-body-sm">Diambil dari revisi resmi yang dikirim pengelola. Setiap potongan disertai alasan dan foto. Ada yang kurang jelas? Gunakan <strong>Diskusi item</strong> di setiap barang.</p>
                 </div>
                 <x-glass-badge tone="danger">{{ $charged->count() }} potongan</x-glass-badge>
             </div>
@@ -55,10 +63,15 @@
                                 <div class="min-w-0">
                                     <p class="font-semibold">{{ $item['item'] }}</p>
                                     <p class="ui-caption">{{ StatusLabel::condition($item['initial_condition']) }} → {{ StatusLabel::condition($item['final_condition']) }}</p>
+                                    @if (($item['missing_verification'] ?? null) === 'confirmed')
+                                    <x-glass-badge tone="danger">Dikonfirmasi Hilang</x-glass-badge>
+                                    @elseif (($item['missing_verification'] ?? null) === 'found')
+                                    <x-glass-badge tone="success">Ditemukan Kembali</x-glass-badge>
+                                    @endif
                                 </div>
                             </div>
                             <div class="text-right">
-                                <p @class(['ui-num font-semibold', 'ui-text-danger' => $isCharged])>{{ $isCharged ? '− ' . $rupiah($item['amount']) : 'Dibebaskan' }}</p>
+                                <p @class(['ui-num font-semibold', 'ui-text-danger' => $isCharged])>{{ $isCharged ? '− ' . $rupiah($item['amount']) : ($decisionText[$item['decision']] ?? 'Tanpa Potongan') }}</p>
                                 @if ((int) ($item['estimated_replacement_cost'] ?? 0) > 0)
                                 <p class="ui-caption">Estimasi perbaikan {{ $rupiah($item['estimated_replacement_cost']) }}</p>
                                 @endif
@@ -67,6 +80,9 @@
 
                         @if (! empty($item['reason']))
                         <p class="ui-quote">“{{ $item['reason'] }}”</p>
+                        @endif
+                        @if (! empty($item['missing_note']))
+                        <p class="ui-caption">Hasil verifikasi pengelola: {{ $item['missing_note'] }}</p>
                         @endif
 
                         @if (! empty($item['before_photo_ids']) || ! empty($item['after_photo_ids']))
@@ -78,6 +94,14 @@
                             <li style="width:6rem"><a href="{{ $photoUrl($id) }}" target="_blank" rel="noopener noreferrer" class="ui-thumb" aria-label="Lihat foto akhir {{ $item['item'] }}"><img src="{{ $photoUrl($id) }}" alt="Foto akhir {{ $item['item'] }}" loading="lazy"></a><span class="ui-caption">Check-out</span></li>
                             @endforeach
                         </ul>
+                        @endif
+
+                        @php $order = $orderOf($item); @endphp
+                        @if ($order !== null)
+                        @include('deposit.partials.thread', [
+                            'case' => $audit, 'sortOrder' => $order, 'itemName' => $item['item'],
+                            'messages' => $comments->get($order, collect()), 'canPost' => $discussionOpen,
+                        ])
                         @endif
                     </div>
                 </li>
@@ -96,14 +120,14 @@
         <x-glass-card level="subtle" class="space-y-5 p-6">
             <div class="flex items-center justify-between gap-3">
                 <h2 class="ui-heading-md">Ringkasan</h2>
-                <x-glass-badge :status="StatusLabel::depositForTenant($audit->status)" />
+                <x-glass-badge :status="StatusLabel::depositDetailed($audit, true)" />
             </div>
 
             <div>
                 <ol class="ui-steps" aria-label="Tahap pengembalian deposit">
-                    @foreach (['Audit selesai', 'Konfirmasi Anda', 'Pencairan'] as $i => $label)
-                    <li class="ui-step" data-state="{{ $stage === 3 || $i < $stage ? 'done' : ($i === $stage ? 'current' : 'todo') }}">
-                        <span class="ui-step-dot"><span class="material-symbols-outlined" aria-hidden="true">{{ $stage === 3 || $i < $stage ? 'check' : ['fact_check', 'touch_app', 'payments'][$i] }}</span></span>
+                    @foreach (TP::STEPS as $i => $label)
+                    <li class="ui-step" data-state="{{ $i < $stage ? 'done' : ($i === $stage ? 'current' : 'todo') }}">
+                        <span class="ui-step-dot"><span class="material-symbols-outlined" aria-hidden="true">{{ $i < $stage ? 'check' : TP::STEP_ICONS[$i] }}</span></span>
                         {{ $label }}
                     </li>
                     @endforeach
@@ -114,8 +138,12 @@
                 <dl class="ui-dl">
                     <div><dt>Deposit awal</dt><dd class="ui-num">{{ $rupiah($version->deposit_amount) }}</dd></div>
                     <div><dt>Total potongan</dt><dd class="ui-num ui-text-danger">&minus; {{ $rupiah($version->deduction_total) }}</dd></div>
+                    <div><dt>Status persetujuan</dt><dd>{{ match ($audit->status) { 'awaiting_tenant' => 'Menunggu Anda', 'disputed' => 'Keberatan diajukan', 'approved', 'paid' => $audit->approval_source === 'timeout' ? 'Disetujui otomatis' : 'Disetujui Anda', default => '—' } }}</dd></div>
+                    <div><dt>Status pembayaran</dt><dd>{{ $audit->status === 'paid' ? ((int) $audit->paid_amount === 0 ? 'Selesai (tanpa transfer)' : ($audit->tenant_received_at ? 'Diterima' : 'Sudah ditransfer')) : 'Belum ditransfer' }}</dd></div>
                 </dl>
             </div>
+
+            @include('deposit.partials.deadline', ['case' => $audit])
 
             <div class="ui-highlight space-y-1">
                 <p class="ui-eyebrow">Nominal Bersih Kembali</p>
@@ -138,7 +166,7 @@
                 </label>
                 <x-glass-button type="submit" variant="primary">
                     <span class="material-symbols-outlined" aria-hidden="true">check_circle</span>
-                    Setuju &amp; Cairkan {{ $rupiah($version->refund_amount) }}
+                    Setujui Rincian • Kembali {{ $rupiah($version->refund_amount) }}
                 </x-glass-button>
             </form>
             <x-glass-button href="#keberatan" variant="secondary">
@@ -146,7 +174,41 @@
                 Ajukan Keberatan
             </x-glass-button>
             @elseif ($audit->status === 'approved')
-            <p class="ui-body-sm">Persetujuan Anda tercatat. Pengelola akan mentransfer dan mencatat pengembalian.</p>
+            <p class="ui-body-sm">
+                {{ $audit->approval_source === 'timeout' ? 'Rincian dianggap disetujui karena batas waktu respons terlewati.' : 'Persetujuan Anda tercatat.' }}
+                Dana <strong>belum ditransfer</strong>; pengelola akan mentransfer lalu mengunggah bukti transfer.
+            </p>
+            @elseif ($audit->status === 'paid')
+            <div class="space-y-3">
+                @if ($audit->transfer_proof_path)
+                <x-glass-button :href="route('deposit.transfer.proof', ['case' => $audit->id])" variant="secondary" target="_blank">
+                    <span class="material-symbols-outlined" aria-hidden="true">receipt_long</span>
+                    Lihat Bukti Transfer
+                </x-glass-button>
+                @endif
+                @if ($audit->tenant_received_at)
+                <p class="ui-body-sm"><x-glass-badge tone="success">Dana diterima</x-glass-badge> Anda mengonfirmasi pada {{ TP::date($audit->tenant_received_at, 'd M Y H:i') }}.</p>
+                @else
+                <form method="POST" action="{{ route('deposit.tenant.received', ['case' => $audit->id]) }}" data-submit-once>
+                    @csrf
+                    <x-glass-button type="submit" variant="primary">
+                        <span class="material-symbols-outlined" aria-hidden="true">verified</span>
+                        Dana Sudah Saya Terima
+                    </x-glass-button>
+                </form>
+                <details class="ui-disclosure">
+                    <summary><span class="material-symbols-outlined text-[18px]" aria-hidden="true">error</span>Dana belum masuk?</summary>
+                    <form method="POST" action="{{ route('deposit.tenant.not_received', ['case' => $audit->id]) }}" class="ui-modal-form" data-submit-once>
+                        @csrf
+                        <x-glass-textarea label="Keterangan" id="not-received-note" name="note" rows="2" minlength="10" maxlength="1000" required placeholder="Mis. sudah dicek mutasi rekening hingga hari ini, dana belum masuk." />
+                        <x-glass-button type="submit" variant="danger" :block="false">Laporkan ke Pengelola</x-glass-button>
+                    </form>
+                </details>
+                @if ($audit->tenant_receipt_issue)
+                <p class="ui-caption">Laporan terkirim: “{{ $audit->tenant_receipt_issue }}”</p>
+                @endif
+                @endif
+            </div>
             @elseif ($audit->status === 'disputed')
             <p class="ui-body-sm">Keberatan Anda sedang ditinjau. Rincian revisi akan muncul di sini setelah ditanggapi.</p>
             @endif
@@ -163,6 +225,16 @@
     </div>
     <form method="POST" action="{{ route('deposit.tenant.dispute', ['case' => $audit->id]) }}" enctype="multipart/form-data" class="ui-modal-form" data-submit-once>
         @csrf
+        @if ($items->isNotEmpty())
+        <fieldset class="space-y-2">
+            <legend class="ui-label">Item yang dikeberatkan (opsional)</legend>
+            <div class="flex flex-wrap gap-x-5 gap-y-2">
+                @foreach ($items as $item)
+                <x-glass-checkbox name="finding_ids[]" :value="$item['finding_id']" :label="$item['item'] . ($item['decision'] === 'charged' ? ' (' . $rupiah($item['amount']) . ')' : '')" />
+                @endforeach
+            </div>
+        </fieldset>
+        @endif
         <x-glass-textarea label="Alasan keberatan" id="reason" name="reason" rows="4" minlength="10" maxlength="3000" required
             hint="Minimal 10 karakter." placeholder="Contoh: kaki meja sudah goyang sejak awal masuk, terlihat pada foto check-in..." />
         <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -180,23 +252,26 @@
 </x-glass-card>
 @endif
 
-@if ($dispute)
-<x-glass-card level="subtle" class="space-y-3 p-6">
-    <div class="flex flex-wrap items-center justify-between gap-3">
-        <h2 class="ui-heading-md">Riwayat Keberatan — Revisi {{ $dispute->revision_no }}</h2>
-        <x-glass-badge :status="$dispute->status === 'open' ? 'Dalam Diskusi' : 'Disetujui'">{{ $dispute->status === 'open' ? 'Menunggu tanggapan' : 'Sudah ditanggapi' }}</x-glass-badge>
+<x-glass-card level="subtle" class="space-y-4 p-6">
+    <div class="space-y-1">
+        <h2 class="ui-heading-md">Riwayat Revisi &amp; Keberatan</h2>
+        <p class="ui-caption">Semua versi rincian yang pernah dikirim, perubahan nominal per item, alasan potongan, serta keberatan dan tanggapan pengelola.</p>
     </div>
-    <p class="ui-quote whitespace-pre-line">“{{ $dispute->reason }}”</p>
+    @include('deposit.partials.history', ['versions' => $versions, 'disputes' => $disputes, 'forTenant' => true])
     @if ($disputePhoto)
     @php $dp = route('deposit.dispute.photo', ['case' => $audit->id, 'photo' => $disputePhoto->id]); @endphp
-    <a href="{{ $dp }}" target="_blank" rel="noopener noreferrer" class="ui-thumb" style="width:9rem"><img src="{{ $dp }}" alt="Foto yang Anda lampirkan" loading="lazy"></a>
-    @endif
-    @if ($dispute->owner_response)
-    <div class="ui-inset space-y-1">
-        <p class="ui-eyebrow">Tanggapan Pengelola</p>
-        <p class="ui-body-sm whitespace-pre-line">{{ $dispute->owner_response }}</p>
+    <div class="space-y-1">
+        <p class="ui-caption">Foto keberatan terakhir yang Anda lampirkan:</p>
+        <a href="{{ $dp }}" target="_blank" rel="noopener noreferrer" class="ui-thumb" style="width:9rem"><img src="{{ $dp }}" alt="Foto yang Anda lampirkan" loading="lazy"></a>
     </div>
     @endif
 </x-glass-card>
-@endif
+
+<x-glass-card level="subtle" class="space-y-2 p-6">
+    <div class="flex items-center gap-2">
+        <span class="material-symbols-outlined text-[20px]" aria-hidden="true">gavel</span>
+        <h2 class="ui-heading-md">Kebijakan Deposit &amp; Kerusakan</h2>
+    </div>
+    <p class="ui-policy">{{ $policy }}</p>
+</x-glass-card>
 @endsection

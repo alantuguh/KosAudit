@@ -10,13 +10,17 @@ use Illuminate\Support\Collection;
 /** Turunan tampilan portal penghuni (web & mobile) dari FinalUiReadModel::tenantSnapshot(). */
 final class TenantPortal
 {
-    /** Tahap stepper "Audit selesai → Konfirmasi Anda → Pencairan" (0..3). */
+    /** Label & ikon stepper deposit penghuni (sama di web, mobile, dan detail). */
+    public const STEPS = ['Audit selesai', 'Persetujuan', 'Ditransfer', 'Dana diterima'];
+    public const STEP_ICONS = ['fact_check', 'touch_app', 'payments', 'verified'];
+
+    /** Tahap stepper "Audit selesai → Persetujuan → Ditransfer → Dana diterima" (0..4). */
     public static function stage(?object $deposit): int
     {
         return match ($deposit?->status) {
             'awaiting_tenant', 'disputed' => 1,
             'approved' => 2,
-            'paid' => 3,
+            'paid' => ($deposit->tenant_received_at ?? null) !== null ? 4 : 3,
             default => 0,
         };
     }
@@ -31,7 +35,7 @@ final class TenantPortal
             return 'Audit Check-out • ' . match ($deposit->status) {
                 'awaiting_tenant' => 'Perlu Review',
                 'disputed' => 'Dalam Diskusi',
-                'approved' => 'Menunggu Pencairan',
+                'approved' => 'Disetujui • Menunggu Transfer',
                 'paid' => 'Deposit Dikembalikan',
                 default => 'Diproses',
             };

@@ -23,7 +23,9 @@
             'deposit' => (int) $r->deposit_amount,
             'potongan' => $status ? (int) $r->deduction_total : null,
             'kembali' => $status ? (int) ($status === 'paid' ? $r->paid_amount : $r->refund_amount) : null,
-            'status' => StatusLabel::deposit($status),
+            'status' => $status && (int) $r->revision_no === 0 && $status === 'draft' ? StatusLabel::deposit($status) : StatusLabel::depositDetailed($status ? (object) ['status' => $status, 'approval_source' => $r->approval_source, 'tenant_received_at' => $r->tenant_received_at] : null),
+            'raw' => $status,
+            'due' => $status === 'awaiting_tenant' && $r->response_due_at ? \Carbon\Carbon::parse($r->response_due_at) : null,
             'revisi' => $r->revision_no,
             'needsAction' => $needsAction,
             'overdue' => $overdue,
@@ -33,7 +35,7 @@
     });
 
     $count = fn ($fn) => $rows->filter($fn)->count();
-    $totalKembali = $rows->filter(fn ($r) => $r['status'] === 'Deposit Dikembalikan')->sum('kembali');
+    $totalKembali = $rows->filter(fn ($r) => $r['raw'] === 'paid')->sum('kembali');
 @endphp
 
 <x-glass-page-header
@@ -43,9 +45,9 @@
 
 <section aria-label="Ringkasan deposit" class="grid grid-cols-2 gap-4 xl:grid-cols-4 xl:gap-6">
     <x-glass-stat-card label="Perlu Tindakan" :value="$count(fn ($r) => $r['needsAction'])" unit="Kasus" icon="pending_actions" tone="warning" :subtitle="$count(fn ($r) => $r['overdue']) . ' lewat SLA ' . $slaHours . ' jam'" />
-    <x-glass-stat-card label="Menunggu Penghuni" :value="$count(fn ($r) => $r['status'] === 'Menunggu Persetujuan')" unit="Kasus" icon="hourglass_top" tone="info" subtitle="Rincian sudah dikirim" />
+    <x-glass-stat-card label="Menunggu Penghuni" :value="$count(fn ($r) => $r['raw'] === 'awaiting_tenant')" unit="Kasus" icon="hourglass_top" tone="info" subtitle="Rincian sudah dikirim" />
     <x-glass-stat-card label="Ada Keberatan" :value="$count(fn ($r) => $r['danger'])" unit="Kasus" icon="report_problem" tone="danger" subtitle="Perlu ditanggapi" />
-    <x-glass-stat-card label="Sudah Dikembalikan" :value="StatusLabel::rupiah($totalKembali)" icon="payments" tone="success" :subtitle="$count(fn ($r) => $r['status'] === 'Deposit Dikembalikan') . ' kasus selesai'" />
+    <x-glass-stat-card label="Sudah Dikembalikan" :value="StatusLabel::rupiah($totalKembali)" icon="payments" tone="success" :subtitle="$count(fn ($r) => $r['raw'] === 'paid') . ' kasus ditransfer'" />
 </section>
 
 @if ($rows->isEmpty())
@@ -66,7 +68,7 @@
     :per-page-options="[10, 25]"
     search-placeholder="Cari kamar, penghuni, atau kode..."
     info-label="kasus"
-    :filters="['all' => 'Semua (' . $rows->count() . ')', 'action' => 'Perlu Tindakan (' . $count(fn ($r) => $r['needsAction']) . ')', 'disputed' => 'Keberatan', 'done' => 'Selesai / Menunggu']">
+    :filters="['all' => 'Semua', 'action' => 'Perlu Tindakan', 'awaiting_tenant' => 'Menunggu Penghuni', 'disputed' => 'Ada Keberatan', 'paid' => 'Sudah Dikembalikan']">
     <x-slot:head>
         <tr>
             <th scope="col">Kamar &amp; Penghuni</th>
@@ -102,6 +104,8 @@
             <x-glass-badge :status="$row['status']" />
             @if ($row['overdue'])
             <span class="ui-caption mt-1 block ui-text-danger">Lewat SLA {{ $slaHours }} jam</span>
+            @elseif ($row['due'])
+            <span class="ui-caption mt-1 block">Batas respons {{ $row['due']->timezone('Asia/Jakarta')->locale('id')->translatedFormat('d M H:i') }}</span>
             @elseif ($row['revisi'] > 1)
             <span class="ui-caption mt-1 block">Revisi {{ $row['revisi'] }}</span>
             @endif

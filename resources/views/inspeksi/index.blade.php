@@ -52,6 +52,9 @@
         if ($checkInDone) {
             $actions[] = ['Bukti Check-in', route('inspeksi.evidence.show', ['inspection' => $r->checkin_completed_id]), 'secondary', 'photo_library'];
         }
+        if ($checkInDone) {
+            $actions[] = ['Koreksi', route('inspeksi.koreksi', ['inspection' => $r->checkout_completed_id ?? $r->checkin_completed_id]), 'secondary', 'edit_note'];
+        }
 
         $tags = [];
         if ($canCheckIn || $canCheckOut) $tags[] = 'action';
@@ -119,11 +122,11 @@
     search-placeholder="Cari penghuni, kamar, atau kode..."
     info-label="kontrak"
     :filters="[
-        'all' => 'Semua (' . $rows->count() . ')',
-        'action' => 'Perlu Tindakan (' . $count('action') . ')',
-        'checkin' => 'Check-in',
-        'checkout' => 'Check-out',
-        'done' => 'Selesai',
+        'all' => 'Semua',
+        'action' => 'Perlu Diperiksa',
+        'checkin' => 'Belum Check-in',
+        'checkout' => 'Menunggu Check-out',
+        'done' => 'Selesai Diperiksa',
     ]">
     <x-slot:head>
         <tr>

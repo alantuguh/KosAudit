@@ -20,6 +20,12 @@ return Application::configure(basePath: dirname(__DIR__))
         ]);
 
         // Alias agar bisa dipakai sebagai ->middleware('role:owner').
+        // Riwayat aktivitas: catat setiap perubahan penting yang berhasil.
+        $middleware->web(append: [
+            \App\Http\Middleware\RecordActivity::class,
+            \App\Http\Middleware\SecurityHeaders::class,
+        ]);
+
         $middleware->alias([
             'role' => EnsureUserHasRole::class,
         ]);

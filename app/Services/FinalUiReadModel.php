@@ -163,7 +163,7 @@ final class FinalUiReadModel
                 'draft' => ['Menunggu Verifikasi Deposit', ['Periksa Hasil', $audit, 'primary']],
                 'awaiting_tenant' => ['Menunggu Persetujuan', ['Lihat Detail', $audit, 'secondary']],
                 'disputed' => ['Ada Keberatan', ['Review Keberatan', $audit, 'danger']],
-                'approved' => ['Disetujui Penghuni', ['Catat Transfer', $audit, 'primary']],
+                'approved' => ['Disetujui • Menunggu Transfer', ['Catat Transfer', $audit, 'primary']],
                 'paid' => ['Deposit Dikembalikan (' . \App\Support\StatusLabel::rupiah($a->paid_amount ?? $a->refund_amount) . ')', ['Kuitansi', $audit, 'secondary']],
                 default => [\App\Support\StatusLabel::deposit($deposit), ['Lihat Detail', $audit, 'secondary']],
             };
@@ -297,6 +297,7 @@ final class FinalUiReadModel
             ->where('r.tenant_id', $tenantId)
             ->select('r.id', 'r.rental_code', 'r.status', 'r.start_date', 'r.end_date',
                 'r.deposit_amount', 'r.owner_id', 'r.actual_checkin_at', 'r.actual_checkout_at',
+                'r.policy_snapshot', 'r.policy_accepted_at',
                 'k.room_number', 'k.type AS room_type')
             ->orderByRaw("CASE r.status WHEN 'active' THEN 0 WHEN 'checkout_done' THEN 1 WHEN 'scheduled' THEN 2 ELSE 3 END")
             ->orderByDesc('r.start_date')
@@ -351,6 +352,7 @@ final class FinalUiReadModel
                 ->where('dc.tenant_id', $tenantId)
                 ->where('dc.revision_no', '>', 0)
                 ->select('dc.id', 'dc.status', 'dc.revision_no', 'dc.paid_amount', 'dc.transferred_on',
+                    'dc.response_due_at', 'dc.approval_source', 'dc.tenant_received_at', 'dc.transfer_proof_path',
                     'dv.deposit_amount', 'dv.deduction_total', 'dv.refund_amount', 'dv.snapshot')
                 ->first();
 

@@ -29,6 +29,27 @@
     Belum ada kontrak yang terhubung dengan akun Anda. Hubungi pemilik kos apabila Anda sudah terdaftar.
 </x-glass-empty-state>
 @else
+@if (! $rental->policy_accepted_at && in_array($rental->status, ['draft', 'scheduled', 'active'], true))
+<x-glass-card level="premium" id="kebijakan" class="space-y-4 p-6">
+    <div class="flex items-start gap-4">
+        <span class="ui-icon-tile ui-tone-warning"><span class="material-symbols-outlined" aria-hidden="true">gavel</span></span>
+        <div class="space-y-1">
+            <h2 class="ui-heading-md">Setujui Kebijakan Deposit &amp; Kerusakan</h2>
+            <p class="ui-body-sm">Kebijakan ini disepakati sebelum masa sewa agar penilaian kerusakan, keausan wajar, dan batas waktu respons deposit jelas sejak awal.</p>
+        </div>
+    </div>
+    <p class="ui-policy ui-inset">{{ $rental->policy_snapshot ?: app(\App\Services\AppSettings::class)->contractPolicy() }}</p>
+    <form method="POST" action="{{ route('portal.policy.accept', ['rental' => $rental->id]) }}" class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between" data-submit-once>
+        @csrf
+        <x-glass-checkbox name="agree" value="1" required label="Saya sudah membaca dan menyetujui kebijakan deposit & kerusakan kontrak ini." />
+        <x-glass-button type="submit" variant="primary" :block="false">
+            <span class="material-symbols-outlined" aria-hidden="true">verified</span>
+            Saya Setuju
+        </x-glass-button>
+    </form>
+    @error('agree')<p class="ui-caption ui-text-danger">{{ $message }}</p>@enderror
+</x-glass-card>
+@endif
 <div class="grid grid-cols-1 items-start gap-6 xl:grid-cols-12">
 
     {{-- Kolom kiri --}}
@@ -52,6 +73,10 @@
                 <div>
                     <dt>Deposit</dt>
                     <dd class="flex items-center gap-2"><span class="ui-num">{{ StatusLabel::rupiah($rental->deposit_amount) }}</span><x-glass-badge tone="success" icon="check_circle">Tercatat</x-glass-badge></dd>
+                </div>
+                <div>
+                    <dt>Kebijakan deposit</dt>
+                    <dd>@if ($rental->policy_accepted_at)<x-glass-badge tone="success" icon="verified">Disetujui {{ TP::date($rental->policy_accepted_at) }}</x-glass-badge>@elseif (in_array($rental->status, ['draft', 'scheduled', 'active'], true))<a href="#kebijakan" class="ui-link">Belum disetujui</a>@else<span class="ui-caption">Tidak tercatat (kontrak sebelum fitur kebijakan)</span>@endif</dd>
                 </div>
             </dl>
         </x-glass-card>
@@ -142,11 +167,11 @@
 
             <div>
                 <ol class="ui-steps" aria-label="Tahap pengembalian deposit">
-                    @foreach (['Audit selesai', 'Konfirmasi Anda', 'Pencairan'] as $i => $label)
+                    @foreach (TP::STEPS as $i => $label)
                     @php $state = $i < $stage ? 'done' : ($i === $stage ? 'current' : 'todo'); @endphp
-                    <li class="ui-step" data-state="{{ $stage === 3 ? 'done' : $state }}">
+                    <li class="ui-step" data-state="{{ $state }}">
                         <span class="ui-step-dot">
-                            <span class="material-symbols-outlined" aria-hidden="true">{{ ($stage === 3 || $i < $stage) ? 'check' : ['fact_check', 'touch_app', 'payments'][$i] }}</span>
+                            <span class="material-symbols-outlined" aria-hidden="true">{{ $i < $stage ? 'check' : TP::STEP_ICONS[$i] }}</span>
                         </span>
                         {{ $label }}
                     </li>
@@ -164,11 +189,18 @@
                     <div><dt>Potongan</dt><dd class="ui-num">Rp 0</dd></div>
                     @endif
                     @endforelse
-                    @foreach ($depositItems->where('decision', 'waived') as $line)
-                    <div><dt>{{ $line['item'] }} (dibebaskan)</dt><dd class="ui-num">Rp 0</dd></div>
+                    @foreach ($depositItems->whereIn('decision', ['waived', 'wear']) as $line)
+                    <div><dt>{{ $line['item'] }} ({{ $line['decision'] === 'wear' ? 'keausan wajar' : 'tanpa potongan' }})</dt><dd class="ui-num">Rp 0</dd></div>
                     @endforeach
+                    @if ($deposit)
+                    <div><dt>Status</dt><dd><x-glass-badge :status="StatusLabel::depositDetailed($deposit, true)" /></dd></div>
+                    @endif
                 </dl>
             </div>
+
+            @if ($deposit)
+            @include('deposit.partials.deadline', ['case' => $deposit])
+            @endif
 
             <div class="ui-highlight space-y-1">
                 <p class="ui-eyebrow">{{ $deposit ? 'Nominal Bersih Kembali' : 'Deposit Tercatat' }}</p>
@@ -199,8 +231,8 @@
                     {{ match ($deposit?->status) {
                         'awaiting_tenant' => 'Apakah Anda menyetujui rincian kondisi kamar dan potongan deposit di atas?',
                         'disputed' => 'Keberatan Anda sudah terkirim dan sedang ditinjau pengelola.',
-                        'approved' => 'Anda telah menyetujui rincian. Pengelola akan mencatat transfer.',
-                        'paid' => 'Proses pengembalian deposit telah selesai.',
+                        'approved' => ($deposit->approval_source === 'timeout' ? 'Rincian disetujui otomatis karena batas waktu terlewati.' : 'Anda telah menyetujui rincian.') . ' Dana belum ditransfer; pengelola akan mengunggah bukti transfer.',
+                        'paid' => $deposit->tenant_received_at ? 'Proses pengembalian deposit telah selesai dan dana sudah Anda terima.' : 'Pengelola sudah mentransfer. Periksa bukti transfer lalu konfirmasi penerimaan dana.',
                         default => 'Tombol persetujuan aktif setelah pengelola mengirim rincian deposit.',
                     } }}
                 </p>
@@ -213,7 +245,7 @@
                 <input type="hidden" name="confirm" value="1">
                 <x-glass-button type="submit" variant="primary">
                     <span class="material-symbols-outlined" aria-hidden="true">check_circle</span>
-                    Setuju &amp; Cairkan {{ StatusLabel::rupiah($deposit->refund_amount) }}
+                    Setujui Rincian • Kembali {{ StatusLabel::rupiah($deposit->refund_amount) }}
                 </x-glass-button>
             </form>
             <x-glass-button :href="route('deposit.tenant.show', ['case' => $deposit->id]) . '#keberatan'" variant="secondary">

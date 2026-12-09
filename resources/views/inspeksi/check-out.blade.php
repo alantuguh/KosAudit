@@ -88,7 +88,7 @@
 @else
 {{-- Langkah 2–4: draft kondisi akhir, foto, finalisasi --}}
 <x-glass-alert type="info">
-    Kondisi <strong>Lecet, Rusak, atau Tidak Ada</strong> wajib memiliki minimal satu foto; <strong>Rusak / Tidak Ada</strong> juga wajib bercatatan. Draft boleh disimpan berkali-kali sebelum diselesaikan.
+    Kondisi Lecet, Rusak, atau Tidak Ada wajib memiliki minimal satu foto. Kondisi Rusak dan Tidak Ada juga wajib bercatatan. Draft boleh disimpan berkali-kali sebelum diselesaikan.
 </x-glass-alert>
 
 <form

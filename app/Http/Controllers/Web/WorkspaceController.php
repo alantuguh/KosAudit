@@ -244,7 +244,12 @@ class WorkspaceController extends Controller
             'fasilitas' => $room->masterItems->pluck('name')->all(),
         ];
 
-        return view('kamar.show', compact('kamar', 'riwayatInspeksi'));
+        // Ubah & hapus kamar (aturan sama dengan backend).
+        $roomModel = $room;
+        [$canEdit, $editLock] = RoomManageController::editState($room);
+        [$canDelete, $deleteLock] = RoomManageController::deleteState($room);
+
+        return view('kamar.show', compact('kamar', 'riwayatInspeksi', 'roomModel', 'canEdit', 'editLock', 'canDelete', 'deleteLock'));
     }
 
     public function tenants(): View

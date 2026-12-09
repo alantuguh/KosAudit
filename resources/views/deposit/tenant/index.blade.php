@@ -56,7 +56,7 @@
                 </td>
                 <td class="ui-cell-num ui-text-danger">&minus; {{ StatusLabel::rupiah($case->deduction_total) }}</td>
                 <td class="ui-cell-num font-semibold">{{ StatusLabel::rupiah($case->status === 'paid' ? $case->paid_amount : $case->refund_amount) }}</td>
-                <td><x-glass-badge :status="StatusLabel::depositForTenant($case->status)" /></td>
+                <td><x-glass-badge :status="StatusLabel::depositDetailed($case, true)" /></td>
                 <td class="ui-cell-end">
                     <x-glass-button :href="route('deposit.tenant.show', ['case' => $case->id])" :variant="$case->status === 'awaiting_tenant' ? 'primary' : 'secondary'" size="sm" :block="false">
                         {{ $case->status === 'awaiting_tenant' ? 'Tinjau & Setujui' : 'Lihat Rincian' }}

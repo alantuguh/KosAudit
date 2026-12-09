@@ -35,13 +35,40 @@
 
 <p class="ui-caption -mt-3">Kode kontrak <span class="ui-num">{{ $rental->rental_code }}</span></p>
 
+{{-- Persetujuan kebijakan deposit & kerusakan (sebelum masa sewa) --}}
+@if (! $rental->policy_accepted_at && in_array($rental->status, ['draft', 'scheduled', 'active'], true))
+<x-glass-card level="premium" id="kebijakan" class="space-y-3 p-5">
+    <div class="flex items-start gap-3">
+        <span class="ui-icon-tile ui-tone-warning"><span class="material-symbols-outlined" aria-hidden="true">gavel</span></span>
+        <div class="space-y-1">
+            <h2 class="ui-heading-md">Setujui Kebijakan Deposit</h2>
+            <p class="ui-body-sm">Disepakati sebelum masa sewa agar penilaian kerusakan, keausan wajar, dan batas waktu respons jelas sejak awal.</p>
+        </div>
+    </div>
+    <details class="ui-disclosure">
+        <summary><span class="material-symbols-outlined text-[18px]" aria-hidden="true">description</span>Baca kebijakan lengkap</summary>
+        <p class="ui-policy ui-inset">{{ $rental->policy_snapshot ?: app(\App\Services\AppSettings::class)->contractPolicy() }}</p>
+    </details>
+    <form method="POST" action="{{ route('portal.policy.accept', ['rental' => $rental->id]) }}" class="flex flex-col gap-3" data-submit-once>
+        @csrf
+        <x-glass-checkbox name="agree" value="1" required label="Saya sudah membaca dan menyetujui kebijakan deposit & kerusakan kontrak ini." />
+        <x-glass-button type="submit" variant="primary">
+            <span class="material-symbols-outlined" aria-hidden="true">verified</span>
+            Saya Setuju
+        </x-glass-button>
+    </form>
+    @error('agree')<p class="ui-caption ui-text-danger">{{ $message }}</p>@enderror
+</x-glass-card>
+@endif
+
 {{-- Status audit --}}
 @php
     [$calloutTone, $calloutIcon, $calloutTitle, $calloutText] = match (true) {
         $deposit?->status === 'awaiting_tenant' => ['success', 'shield_with_heart', 'Laporan inspeksi selesai', 'Dana deposit ditahan aman. Tinjau dan konfirmasi rincian sebelum dana diteruskan.'],
         $deposit?->status === 'disputed' => ['warning', 'forum', 'Keberatan sedang ditinjau', 'Pengelola akan menanggapi keberatan Anda dan mengirim rincian revisi.'],
-        $deposit?->status === 'approved' => ['info', 'schedule', 'Persetujuan tercatat', 'Pengelola akan mentransfer pengembalian deposit Anda.'],
-        $deposit?->status === 'paid' => ['success', 'task_alt', 'Deposit telah dikembalikan', 'Pengembalian sudah dicatat pengelola.'],
+        $deposit?->status === 'approved' => ['info', 'schedule', $deposit->approval_source === 'timeout' ? 'Disetujui otomatis • Menunggu transfer' : 'Disetujui • Menunggu transfer', 'Dana belum ditransfer. Pengelola akan mentransfer lalu mengunggah bukti transfer.'],
+        $deposit?->status === 'paid' && ! $deposit->tenant_received_at => ['warning', 'payments', 'Deposit sudah ditransfer', 'Lihat bukti transfer lalu konfirmasi bila dana sudah Anda terima.'],
+        $deposit?->status === 'paid' => ['success', 'task_alt', 'Proses deposit selesai', 'Dana pengembalian sudah Anda konfirmasi diterima.'],
         $rental->status === 'checkout_done' => ['info', 'hourglass_top', 'Check-out selesai', 'Pengelola sedang memverifikasi kondisi kamar sebelum mengirim rincian deposit.'],
         $rental->status === 'active' => ['success', 'home', 'Masa sewa berjalan', 'Kondisi awal kamar tercatat saat check-in. Simpan BAST sebagai bukti serah terima.'],
         default => ['info', 'event', 'Kontrak terjadwal', 'Inspeksi check-in dilakukan saat serah terima kunci.'],
@@ -64,7 +91,7 @@
 
     <div class="space-y-3">
         <div>
-            <p class="ui-caption">{{ $deposit ? ($deposit->status === 'paid' ? 'Sudah ditransfer' : 'Estimasi yang cair') : 'Deposit tercatat' }}</p>
+            <p class="ui-caption">{{ $deposit ? ($deposit->status === 'paid' ? 'Sudah ditransfer' : 'Estimasi dikembalikan') : 'Deposit tercatat' }}</p>
             <p class="ui-amount">{{ StatusLabel::rupiah($kembali) }}</p>
         </div>
 
@@ -218,4 +245,16 @@
     </ul>
 </x-glass-card>
 @endif
+
+{{-- Akun --}}
+<x-glass-card level="subtle" class="p-5">
+    <a href="{{ route('profil.edit', ['m' => 1]) }}" class="ui-inset ui-search-hit">
+        <span class="ui-icon-tile ui-icon-tile-sm ui-tone-brand"><span class="material-symbols-outlined" aria-hidden="true">manage_accounts</span></span>
+        <span class="min-w-0 flex-1">
+            <span class="block text-sm font-semibold">Profil &amp; Password</span>
+            <span class="ui-caption">Ubah nama, nomor HP, atau ganti password</span>
+        </span>
+        <span class="material-symbols-outlined" aria-hidden="true">chevron_right</span>
+    </a>
+</x-glass-card>
 @endsection

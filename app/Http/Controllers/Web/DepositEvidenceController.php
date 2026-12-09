@@ -84,4 +84,33 @@ final class DepositEvidenceController extends Controller
         abort_unless(str_starts_with((string) $row->path, "deposit-disputes/{$row->dispute_id}/"), 404);
         return $this->streamFile($row->path, $row->mime_type);
     }
+
+    /** Bukti transfer pengembalian (foto/PDF) untuk Owner dan Penghuni pemilik kasus. */
+    public function transferProof(Request $request, int $case, DepositAuditService $service): StreamedResponse
+    {
+        $audit = $service->viewCase($request->user(), $case);
+        $path = (string) ($audit->transfer_proof_path ?? '');
+        $mime = (string) ($audit->transfer_proof_mime ?? '');
+        abort_if($path === '' || str_contains($path, '..') || str_contains($path, chr(92)), 404);
+        abort_unless(in_array($mime, ['image/png', 'image/jpeg', 'image/webp', 'application/pdf'], true), 404);
+        abort_unless(Storage::disk('local')->exists($path), 404);
+
+        return response()->stream(function () use ($path): void {
+            $stream = Storage::disk('local')->readStream($path);
+            if (! is_resource($stream)) {
+                return;
+            }
+            try {
+                fpassthru($stream);
+            } finally {
+                fclose($stream);
+            }
+        }, 200, [
+            'Content-Type' => $mime,
+            'Content-Disposition' => 'inline; filename="bukti-transfer-' . $case . '.' . pathinfo($path, PATHINFO_EXTENSION) . '"',
+            'Cache-Control' => 'private, no-store, max-age=0',
+            'X-Content-Type-Options' => 'nosniff',
+            'Referrer-Policy' => 'no-referrer',
+        ]);
+    }
 }

@@ -35,10 +35,19 @@
 
     {{-- Ringkasan --}}
     <div class="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-4">
-        <x-glass-stat-card label="Kamar Terisi" :value="$s['terisi']" :unit="'/ ' . $total" icon="bed" tone="brand" subtitle="Status dari database" />
-        <x-glass-stat-card label="Kamar Kosong" :value="$s['kosong']" unit="Unit" icon="meeting_room" tone="neutral" subtitle="Tersedia untuk disewa" />
-        <x-glass-stat-card label="Tenant Terdaftar" :value="$dash['totalTenants']" unit="Akun" icon="group" tone="info" subtitle="Akun pada backend" />
-        <x-glass-stat-card label="Butuh Perbaikan" :value="$s['perawatan']" unit="Kamar" icon="construction" tone="warning" subtitle="Status dari database" />
+        {{-- Kartu dapat diklik: membuka halaman terkait dengan filter yang sesuai --}}
+        <a href="{{ route('kamar.index', ['filter' => 'status-terisi']) }}" class="ui-stat-link" aria-label="Lihat kamar terisi">
+            <x-glass-stat-card label="Kamar Terisi" :value="$s['terisi']" :unit="'/ ' . $total" icon="bed" tone="brand" subtitle="Lihat di Data Kamar" />
+        </a>
+        <a href="{{ route('kamar.index', ['filter' => 'status-kosong']) }}" class="ui-stat-link" aria-label="Lihat kamar kosong">
+            <x-glass-stat-card label="Kamar Kosong" :value="$s['kosong']" unit="Unit" icon="meeting_room" tone="neutral" subtitle="Tersedia untuk disewa" />
+        </a>
+        <a href="{{ route('penghuni.index') }}" class="ui-stat-link" aria-label="Lihat daftar penghuni">
+            <x-glass-stat-card label="Tenant Terdaftar" :value="$dash['totalTenants']" unit="Akun" icon="group" tone="info" subtitle="Lihat di Penghuni" />
+        </a>
+        <a href="{{ route('kamar.index', ['filter' => 'status-perbaikan']) }}" class="ui-stat-link" aria-label="Lihat kamar yang butuh perbaikan">
+            <x-glass-stat-card label="Butuh Perbaikan" :value="$s['perawatan']" unit="Kamar" icon="construction" tone="warning" subtitle="Kelola di Data Kamar" />
+        </a>
     </div>
 
     {{-- Aktivitas & keberatan --}}
@@ -129,7 +138,7 @@
                     <x-glass-badge :tone="$dash['openDisputes'] > 0 ? 'danger' : 'neutral'">{{ $dash['openDisputes'] }} Aktif</x-glass-badge>
                 </div>
 
-                <p class="ui-body-sm">Tinjau sanggahan inventaris sebelum dana deposit dicairkan kembali.</p>
+                <p class="ui-body-sm">Tinjau sanggahan inventaris sebelum rincian deposit direvisi dan dana dikembalikan.</p>
 
                 @forelse ($dash['disputes'] as $d)
                 <div class="ui-inset space-y-3">

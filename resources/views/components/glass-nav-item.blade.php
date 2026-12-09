@@ -2,6 +2,7 @@
 'href',
 'icon',
 'active' => false,
+'badge' => null,
 ])
 
 {{-- title = tooltip saat sidebar diciutkan (label teks disembunyikan) --}}
@@ -12,4 +13,7 @@
     {{ $attributes->class(['ui-nav-item']) }}>
     <span class="material-symbols-outlined" aria-hidden="true">{{ $icon }}</span>
     <span class="ui-sidebar-label">{{ $slot }}</span>
+    @if ($badge)
+        <span class="ui-nav-badge" aria-label="{{ $badge }} belum dibaca">{{ $badge > 99 ? '99+' : $badge }}</span>
+    @endif
 </a>

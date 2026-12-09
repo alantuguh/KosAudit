@@ -64,7 +64,7 @@
     :per-page-options="[10, 25]"
     search-placeholder="Cari kamar, penghuni, atau kode..."
     info-label="kontrak"
-    :filters="['all' => 'Semua (' . $rows->count() . ')', 'ready' => 'Siap (' . $count('ready') . ')', 'draft' => 'Draft', 'waiting' => 'Menunggu']">
+    :filters="['all' => 'Semua', 'ready' => 'Siap Komparasi', 'draft' => 'Check-out Draft', 'waiting' => 'Menunggu Check-out']">
     <x-slot:head>
         <tr>
             <th scope="col">Kamar &amp; Penghuni</th>

@@ -54,6 +54,19 @@
                 aria-hidden="true">add</span>
             Buat Inspeksi
         </x-glass-button>
+
+        @if ($canEdit)
+        <x-glass-button :href="route('kamar.edit', $roomModel)" variant="secondary" :block="false">
+            <span class="material-symbols-outlined" aria-hidden="true">edit</span>
+            Ubah Kamar
+        </x-glass-button>
+        @endif
+        @if ($canDelete)
+        <x-glass-button type="button" variant="danger" :block="false" data-modal-open="modal-hapus-kamar">
+            <span class="material-symbols-outlined" aria-hidden="true">delete</span>
+            Hapus Kamar
+        </x-glass-button>
+        @endif
     </x-slot:actions>
 </x-glass-page-header>
 
@@ -254,4 +267,29 @@
 
     </div>
 </div>
+@if (! $canEdit || ! $canDelete)
+<p class="ui-caption">
+    @if (! $canEdit){{ $editLock }} @endif
+    @if (! $canDelete && $canEdit){{ $deleteLock }}@endif
+</p>
+@endif
+
+@if ($canDelete)
+<x-glass-modal id="modal-hapus-kamar" title="Hapus Kamar"
+    :description="'Kamar ' . $kamar['nomor'] . ' akan dihapus (diarsipkan) dan tidak muncul lagi di Data Kamar maupun pilihan kontrak. Kamar ini belum pernah memiliki kontrak sewa.'"
+    :open="$errors->has('room')">
+    <form method="POST" action="{{ route('kamar.destroy', $roomModel) }}" class="ui-modal-form" data-submit-once>
+        @csrf
+        @method('DELETE')
+        @error('room')<p class="ui-field-error">{{ $message }}</p>@enderror
+        <div class="ui-modal-footer">
+            <x-glass-button type="button" variant="secondary" :block="false" data-modal-close>Kembali</x-glass-button>
+            <x-glass-button type="submit" variant="danger" :block="false">
+                <span class="material-symbols-outlined" aria-hidden="true">delete</span>
+                Hapus Kamar
+            </x-glass-button>
+        </div>
+    </form>
+</x-glass-modal>
+@endif
 @endsection

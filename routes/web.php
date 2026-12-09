@@ -31,7 +31,7 @@ use Illuminate\Support\Facades\Route;
 */
 Route::get('/login', fn () => view('auth.login'))->name('login');
 Route::post('/login', [WorkspaceController::class, 'login'])
-    ->middleware('throttle:5,1')
+    ->middleware('throttle:10,1,login')
     ->name('login.post');
 Route::post('/logout', [WorkspaceController::class, 'logout'])
     ->middleware('auth')
@@ -42,11 +42,14 @@ Route::post('/logout', [WorkspaceController::class, 'logout'])
 | Playground UI: hanya tersedia di environment local
 |--------------------------------------------------------------------------
 */
+// Tetap butuh login Owner: saat demo, laptop dapat diakses perangkat lain lewat Wi-Fi.
 if (app()->environment('local')) {
-    Route::view('/dev/ui-kit', 'dev.ui-kit')->name('dev.ui-kit');
-    Route::view('/dev/ui-kit/components', 'dev.components')->name('dev.components');
-    Route::post('/dev/ui-kit/apply', [ThemeTokenController::class, 'apply'])
-        ->name('dev.apply');
+    Route::middleware(['auth', 'role:owner'])->group(function () {
+        Route::view('/dev/ui-kit', 'dev.ui-kit')->name('dev.ui-kit');
+        Route::view('/dev/ui-kit/components', 'dev.components')->name('dev.components');
+        Route::post('/dev/ui-kit/apply', [ThemeTokenController::class, 'apply'])
+            ->name('dev.apply');
+    });
 }
 
 /*
@@ -60,6 +63,12 @@ Route::middleware('auth')->group(function () {
     Route::get('/cari', SearchController::class)->name('search');
     Route::get('/bantuan', \App\Http\Controllers\Web\HelpController::class)->name('help');
 
+    // Profil Saya: ubah nama/HP dan ganti password akun sendiri (Owner & Penghuni).
+    Route::get('/profil', [\App\Http\Controllers\Web\ProfileController::class, 'edit'])->name('profil.edit');
+    Route::put('/profil', [\App\Http\Controllers\Web\ProfileController::class, 'update'])->name('profil.update');
+    Route::put('/profil/password', [\App\Http\Controllers\Web\ProfileController::class, 'password'])
+        ->middleware('throttle:6,1,ganti-password')->name('profil.password');
+
     Route::get('/deposit/kasus/{case}/bukti/{photo}',
         [DepositEvidenceController::class, 'inspectionPhoto'])
         ->name('deposit.evidence.photo');
@@ -67,6 +76,20 @@ Route::middleware('auth')->group(function () {
     Route::get('/deposit/kasus/{case}/keberatan/foto/{photo}',
         [DepositEvidenceController::class, 'disputePhoto'])
         ->name('deposit.dispute.photo');
+
+    // Bukti transfer, diskusi per item, dan laporan audit siap cetak/PDF (Owner & Penghuni pemilik kasus).
+    Route::get('/deposit/kasus/{case}/bukti-transfer', [DepositEvidenceController::class, 'transferProof'])
+        ->whereNumber('case')->name('deposit.transfer.proof');
+    Route::post('/deposit/kasus/{case}/diskusi', [\App\Http\Controllers\Web\DepositCommentController::class, 'store'])
+        ->whereNumber('case')->middleware('throttle:20,1,diskusi')->name('deposit.comment.store');
+    Route::get('/deposit/kasus/{case}/laporan', [\App\Http\Controllers\Web\DepositReportController::class, 'audit'])
+        ->whereNumber('case')->name('deposit.report.audit');
+
+    // Pusat notifikasi.
+    Route::get('/notifikasi', [\App\Http\Controllers\Web\NotificationController::class, 'index'])->name('notifikasi.index');
+    Route::post('/notifikasi/baca-semua', [\App\Http\Controllers\Web\NotificationController::class, 'readAll'])->name('notifikasi.read_all');
+    Route::get('/notifikasi/{id}', [\App\Http\Controllers\Web\NotificationController::class, 'open'])
+        ->whereUuid('id')->name('notifikasi.open');
 });
 
 /*
@@ -80,12 +103,27 @@ Route::middleware(['auth', 'role:owner'])->group(function () {
     Route::get('/kamar', [WorkspaceController::class, 'rooms'])->name('kamar.index');
     Route::post('/kamar', [WorkspaceController::class, 'storeRoom'])->name('kamar.store');
     Route::get('/kamar/{nomor}', [WorkspaceController::class, 'room'])->name('kamar.show');
+    // Ubah & hapus (arsip) kamar.
+    Route::get('/kamar/{room}/ubah', [\App\Http\Controllers\Web\RoomManageController::class, 'edit'])
+        ->whereNumber('room')->name('kamar.edit');
+    Route::put('/kamar/{room}', [\App\Http\Controllers\Web\RoomManageController::class, 'update'])
+        ->whereNumber('room')->name('kamar.update');
+    Route::delete('/kamar/{room}', [\App\Http\Controllers\Web\RoomManageController::class, 'destroy'])
+        ->whereNumber('room')->name('kamar.destroy');
+
+    // Barang inventaris (master item) yang diperiksa saat inspeksi.
+    Route::get('/barang', [\App\Http\Controllers\Web\MasterItemManageController::class, 'index'])->name('barang.index');
+    Route::post('/barang', [\App\Http\Controllers\Web\MasterItemManageController::class, 'store'])->name('barang.store');
+    Route::put('/barang/{master_item}', [\App\Http\Controllers\Web\MasterItemManageController::class, 'update'])
+        ->whereNumber('master_item')->name('barang.update');
+    Route::delete('/barang/{master_item}', [\App\Http\Controllers\Web\MasterItemManageController::class, 'destroy'])
+        ->whereNumber('master_item')->name('barang.destroy');
 
     Route::get('/penghuni', [\App\Http\Controllers\Web\FinalOwnerUiController::class, 'tenants'])->name('penghuni.index');
     Route::post('/penghuni', [WorkspaceController::class, 'storeTenant'])->name('penghuni.store');
     Route::post('/penghuni/{tenant}/kirim-ulang-undangan',
         [TenantInvitationController::class, 'resend'])
-        ->middleware('throttle:10,1')
+        ->middleware('throttle:10,1,undangan')
         ->name('penghuni.invitation.resend');
     Route::post('/penghuni/{tenant}/rekening', [TenantBankAccountController::class, 'updateForTenant'])
         ->whereNumber('tenant')
@@ -139,7 +177,7 @@ Route::middleware(['auth', 'role:owner'])->group(function () {
     Route::get('/inspeksi/{inspection}/bukti', [InspectionEvidenceController::class, 'show'])
         ->name('inspeksi.evidence.show');
     Route::post('/inspeksi/{inspection}/bukti/item/{item}', [InspectionEvidenceController::class, 'upload'])
-        ->middleware('throttle:10,1')
+        ->middleware('throttle:40,1,foto-checkin')
         ->name('inspeksi.evidence.upload');
     Route::get('/inspeksi/{inspection}/bukti/foto/{photo}', [InspectionEvidenceController::class, 'image'])
         ->name('inspeksi.evidence.image');
@@ -277,7 +315,7 @@ Route::get('/inspeksi', function () {
     Route::post('/inspeksi/check-out/{rental}/draft', [CheckOutController::class, 'saveDraft'])
         ->name('inspeksi.checkout.draft');
     Route::post('/inspeksi/check-out/{rental}/foto/item/{item}', [CheckOutEvidenceController::class, 'upload'])
-        ->middleware('throttle:10,1')
+        ->middleware('throttle:40,1,foto-checkout')
         ->name('inspeksi.checkout.photo.upload');
     Route::get('/inspeksi/check-out/{rental}/foto/{photo}', [CheckOutEvidenceController::class, 'image'])
         ->name('inspeksi.checkout.photo.image');
@@ -298,6 +336,24 @@ Route::get('/inspeksi', function () {
         ->name('deposit.audit.respond');
     Route::post('/deposit/kasus/{case}/transfer', [DepositOwnerController::class, 'transfer'])
         ->name('deposit.audit.transfer');
+    Route::post('/deposit/kasus/{case}/perpanjang', [DepositOwnerController::class, 'extend'])
+        ->whereNumber('case')->name('deposit.audit.extend');
+
+    // Koreksi inspeksi final (tercatat, sebelum rincian deposit terbit).
+    Route::get('/inspeksi/{inspection}/koreksi', [\App\Http\Controllers\Web\InspectionCorrectionController::class, 'show'])
+        ->whereNumber('inspection')->name('inspeksi.koreksi');
+    Route::post('/inspeksi/{inspection}/koreksi', [\App\Http\Controllers\Web\InspectionCorrectionController::class, 'store'])
+        ->whereNumber('inspection')->name('inspeksi.koreksi.store');
+
+    // Laporan rekap deposit per periode.
+    Route::get('/laporan/deposit', [\App\Http\Controllers\Web\DepositReportController::class, 'index'])->name('laporan.deposit');
+    Route::get('/laporan/deposit/cetak', [\App\Http\Controllers\Web\DepositReportController::class, 'print'])->name('laporan.deposit.print');
+    Route::get('/laporan/deposit/csv', [\App\Http\Controllers\Web\DepositReportController::class, 'csv'])->name('laporan.deposit.csv');
+
+    // Riwayat aktivitas & pengaturan kebijakan.
+    Route::get('/aktivitas', [\App\Http\Controllers\Web\ActivityController::class, 'index'])->name('aktivitas.index');
+    Route::get('/pengaturan', [\App\Http\Controllers\Web\SettingsController::class, 'edit'])->name('pengaturan.edit');
+    Route::put('/pengaturan', [\App\Http\Controllers\Web\SettingsController::class, 'update'])->name('pengaturan.update');
 });
 
 /*
@@ -310,7 +366,12 @@ Route::middleware(['auth', 'role:tenant'])->group(function () {
     Route::get('/portal-penghuni/inspeksi/foto/{photo}', [\App\Http\Controllers\Web\FinalTenantInspectionPhotoController::class, 'show'])
         ->whereNumber('photo')->name('portal.inspection.photo');
     Route::get('/portal-penghuni', [\App\Http\Controllers\Web\FinalTenantPortalController::class, 'dashboard'])
+        ->middleware(\App\Http\Middleware\PreferMobileView::class)
         ->name('portal.dashboard');
+    // Pilihan tampilan desktop/mobile (dari menu akun & header mobile).
+    Route::get('/tampilan/{mode}', \App\Http\Controllers\Web\ViewModeController::class)
+        ->whereIn('mode', ['desktop', 'mobile'])
+        ->name('tampilan.switch');
     Route::get('/m/beranda', [\App\Http\Controllers\Web\FinalTenantPortalController::class, 'home'])
         ->name('mobile.beranda');
     Route::get('/m/kondisi', [\App\Http\Controllers\Web\FinalTenantPortalController::class, 'condition'])
@@ -320,21 +381,28 @@ Route::middleware(['auth', 'role:tenant'])->group(function () {
 
     // Rekening pengembalian deposit & dokumen BAST milik penghuni.
     Route::post('/portal-penghuni/rekening', [TenantBankAccountController::class, 'updateOwn'])
-        ->middleware('throttle:10,1')
+        ->middleware('throttle:10,1,rekening')
         ->name('portal.bank.update');
     Route::get('/portal-penghuni/bast', [BastController::class, 'tenant'])
         ->name('portal.bast');
 
     // Tahap 11B/11C: rincian, persetujuan, dan keberatan deposit.
     Route::get('/portal-penghuni/deposit', [DepositTenantController::class, 'index'])
+        ->middleware(\App\Http\Middleware\PreferMobileView::class)
         ->name('deposit.tenant.index');
     Route::get('/portal-penghuni/deposit/{case}', [DepositTenantController::class, 'show'])
         ->name('deposit.tenant.show');
     Route::post('/portal-penghuni/deposit/{case}/setuju', [DepositTenantController::class, 'approve'])
         ->name('deposit.tenant.approve');
     Route::post('/portal-penghuni/deposit/{case}/keberatan', [DepositTenantController::class, 'dispute'])
-        ->middleware('throttle:5,1')
+        ->middleware('throttle:5,1,keberatan')
         ->name('deposit.tenant.dispute');
+    Route::post('/portal-penghuni/deposit/{case}/diterima', [DepositTenantController::class, 'received'])
+        ->whereNumber('case')->name('deposit.tenant.received');
+    Route::post('/portal-penghuni/deposit/{case}/belum-diterima', [DepositTenantController::class, 'notReceived'])
+        ->whereNumber('case')->middleware('throttle:5,1,belum-diterima')->name('deposit.tenant.not_received');
+    Route::post('/portal-penghuni/kontrak/{rental}/kebijakan', [\App\Http\Controllers\Web\PolicyController::class, 'accept'])
+        ->whereNumber('rental')->name('portal.policy.accept');
 });
 
 /*
@@ -344,9 +412,9 @@ Route::middleware(['auth', 'role:tenant'])->group(function () {
 */
 Route::get('/aktivasi-penghuni/{token}', [TenantActivationController::class, 'show'])
     ->where('token', '[A-Za-z0-9]{64}')
-    ->middleware('throttle:10,1')
+    ->middleware('throttle:10,1,aktivasi-buka')
     ->name('tenant.activation.show');
 Route::post('/aktivasi-penghuni/{token}', [TenantActivationController::class, 'store'])
     ->where('token', '[A-Za-z0-9]{64}')
-    ->middleware('throttle:5,1')
+    ->middleware('throttle:5,1,aktivasi-simpan')
     ->name('tenant.activation.store');

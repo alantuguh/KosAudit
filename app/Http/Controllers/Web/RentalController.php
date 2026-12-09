@@ -139,7 +139,7 @@ class RentalController extends Controller
 
         $depositCase = DB::table('deposit_cases')
             ->where('rental_id', $rental->id)
-            ->first(['id', 'status', 'deduction_total', 'refund_amount']);
+            ->first(['id', 'status', 'deduction_total', 'refund_amount', 'approval_source', 'tenant_received_at']);
 
         $editable = $rental->status === RentalStatus::Scheduled
             && $inspections->isEmpty();

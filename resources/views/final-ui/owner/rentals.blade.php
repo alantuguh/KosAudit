@@ -22,7 +22,8 @@
         };
 
         // Aksi utama sesuai tahap kontrak.
-        $actions = [['Detail', route('sewa.show', ['rental' => $r->id]), 'secondary', 'visibility']];
+        // Aksi tahap kontrak (Detail selalu tampil terpisah).
+        $actions = [];
         if (in_array($r->status, ['completed', 'cancelled'], true)) {
             // Riwayat: cukup detail (dan komparasi bila ada).
             if ($r->checkout_final_id && $r->checkin_id) {
@@ -156,13 +157,19 @@
             <span class="ui-caption mt-1 block">Kontrak: {{ $s['kontrak'] }}</span>
         </td>
         <td class="ui-cell-end">
-            <div class="flex flex-wrap justify-end gap-2">
-                @foreach ($s['actions'] as [$label, $url, $variant, $icon])
-                <x-glass-button :href="$url" :variant="$variant" size="sm" :block="false">
-                    <span class="material-symbols-outlined" aria-hidden="true">{{ $icon }}</span>
-                    {{ $label }}
-                </x-glass-button>
-                @endforeach
+            {{-- Detail + satu tombol langkah berikutnya. Edit & Batal ada di halaman Detail Kontrak. --}}
+            @php
+                $primary = collect($s['actions'])->firstWhere(2, 'primary') ?? collect($s['actions'])->last();
+            @endphp
+            <div class="ui-row-actions">
+                <a href="{{ route('sewa.show', ['rental' => $s['id']]) }}" class="ui-tool-btn" aria-label="Detail kontrak {{ $s['kode'] }}">
+                    <span class="material-symbols-outlined" aria-hidden="true">visibility</span>Detail
+                </a>
+                @if ($primary)
+                <a href="{{ $primary[1] }}" @class(['ui-tool-btn', 'ui-tool-btn-primary' => $primary[2] === 'primary'])>
+                    <span class="material-symbols-outlined" aria-hidden="true">{{ $primary[3] }}</span>{{ $primary[0] }}
+                </a>
+                @endif
             </div>
         </td>
     </tr>
@@ -212,6 +219,12 @@
 
             <x-glass-input label="Catatan" id="notes" name="notes" :value="old('notes')" maxlength="1000" placeholder="Opsional" />
         </div>
+
+        <details class="ui-disclosure ui-inset">
+            <summary><span class="material-symbols-outlined text-[18px]" aria-hidden="true">gavel</span>Kebijakan deposit &amp; kerusakan yang akan disalin ke kontrak</summary>
+            <p class="ui-policy">{{ app(\App\Services\AppSettings::class)->contractPolicy() }}</p>
+            <p class="ui-caption mt-2">Penghuni wajib menyetujui kebijakan ini dari portalnya. <a href="{{ route('pengaturan.edit') }}" class="ui-link">Ubah kebijakan</a></p>
+        </details>
 
         <p class="ui-caption">Benturan jadwal dan kelayakan kamar diperiksa otomatis oleh sistem.</p>
 

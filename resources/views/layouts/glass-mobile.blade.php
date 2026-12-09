@@ -9,6 +9,10 @@
 
     <title>@yield('title', 'Portal Penghuni') – KosAudit</title>
 
+    {{-- Gambar latar dimuat lebih awal agar tidak berkedip saat pindah halaman --}}
+    <link rel="preload" as="image" href="{{ asset('images/bg_sudut.jpg') }}">
+    <meta name="view-transition" content="same-origin">
+
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -37,9 +41,10 @@
         ['route' => 'mobile.beranda', 'icon' => 'home', 'label' => 'Beranda'],
         ['route' => 'mobile.kondisi', 'icon' => 'checklist', 'label' => 'Kondisi'],
         ['route' => 'mobile.deposit', 'icon' => 'account_balance_wallet', 'label' => 'Deposit'],
-        ['route' => 'portal.dashboard', 'icon' => 'desktop_windows', 'label' => 'Versi Web'],
+        // Versi Web menyimpan pilihan desktop agar HP tidak dialihkan kembali ke tampilan mobile.
+        ['route' => 'portal.dashboard', 'url' => route('tampilan.switch', ['mode' => 'desktop']), 'icon' => 'desktop_windows', 'label' => 'Versi Web'],
     ];
-    $notifCount = $shell->notifications(auth()->user())->count();
+    $notifCount = $shell->unreadCount(auth()->user());
     @endphp
 
     <div
@@ -61,7 +66,7 @@
                     </a>
 
                     <div class="flex items-center gap-1">
-                        <a href="{{ route('deposit.tenant.index') }}" class="ui-icon-btn" aria-label="Pemberitahuan ({{ $notifCount }})" title="Pemberitahuan">
+                        <a href="{{ route('notifikasi.index', ['m' => 1]) }}" class="ui-icon-btn" aria-label="Pemberitahuan ({{ $notifCount }})" title="Pemberitahuan">
                             <span class="material-symbols-outlined" aria-hidden="true">notifications</span>
                             @if ($notifCount > 0)
                             <span class="ui-icon-btn-dot" aria-hidden="true"></span>
@@ -93,7 +98,7 @@
                 <div class="ui-tabbar-inner">
                     @foreach ($tabs as $tab)
                     <a
-                        href="{{ route($tab['route']) }}"
+                        href="{{ $tab['url'] ?? route($tab['route']) }}"
                         class="ui-tabbar-item"
                         @if (request()->routeIs($tab['route'])) aria-current="page" @endif>
                         <span class="material-symbols-outlined" aria-hidden="true">{{ $tab['icon'] }}</span>

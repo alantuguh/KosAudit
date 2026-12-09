@@ -43,3 +43,6 @@ Thumbs.db
 /storage/app/private/
 /storage/logs/*.log
 .DS_Store
+
+# Paket zip kiriman/backup jangan ikut ter-commit
+*.zip

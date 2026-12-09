@@ -15,6 +15,7 @@ class AppServiceProvider extends ServiceProvider
     {
         // Satu instance per request: notifikasi & SLA dihitung sekali.
         $this->app->scoped(ShellData::class);
+        $this->app->scoped(\App\Services\AppSettings::class);
     }
 
     /**

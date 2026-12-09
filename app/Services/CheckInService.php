@@ -22,6 +22,7 @@ class CheckInService
     public function complete(User $owner, Rental $rental, array $validated): Inspection
     {
         abort_unless($owner->isOwner(), 403);
+        abort_unless((int) $rental->owner_id === (int) $owner->id, 403);
 
         return DB::transaction(function () use ($owner, $rental, $validated): Inspection {
             // Mengunci kontrak untuk mencegah dua request Check-in bersamaan.

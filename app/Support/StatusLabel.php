@@ -31,7 +31,7 @@ final class StatusLabel
             'draft' => 'Menunggu Verifikasi',
             'awaiting_tenant' => 'Menunggu Persetujuan',
             'disputed' => 'Ada Keberatan',
-            'approved' => 'Disetujui Penghuni',
+            'approved' => 'Disetujui • Menunggu Transfer',
             'paid' => 'Deposit Dikembalikan',
             null, '' => 'Belum Diaudit',
             default => ucfirst((string) $status),
@@ -44,9 +44,40 @@ final class StatusLabel
         return match ($status) {
             'awaiting_tenant' => 'Perlu Review',
             'disputed' => 'Dalam Diskusi',
-            'approved' => 'Disetujui',
+            'approved' => 'Disetujui • Menunggu Transfer',
             'paid' => 'Deposit Dikembalikan',
             default => 'Menunggu Audit',
+        };
+    }
+
+    /**
+     * Status deposit rinci yang membedakan persetujuan, transfer, dan konfirmasi penerimaan,
+     * agar status persetujuan dan status pembayaran tidak tertukar.
+     */
+    public static function depositDetailed(?object $case, bool $forTenant = false): string
+    {
+        if ($case === null || ($case->status ?? null) === null) {
+            return $forTenant ? 'Menunggu Audit' : 'Belum Diaudit';
+        }
+
+        return match ($case->status) {
+            'approved' => ($case->approval_source ?? null) === 'timeout'
+                ? 'Disetujui Otomatis • Menunggu Transfer'
+                : 'Disetujui • Menunggu Transfer',
+            'paid' => ($case->tenant_received_at ?? null) !== null
+                ? 'Selesai • Dana Diterima'
+                : 'Ditransfer • Menunggu Konfirmasi',
+            default => $forTenant ? self::depositForTenant($case->status) : self::deposit($case->status),
+        };
+    }
+
+    public static function decision(?string $decision): string
+    {
+        return match ($decision) {
+            'charged' => 'Dipotong',
+            'waived' => 'Tanpa Potongan',
+            'wear' => 'Keausan Wajar',
+            default => 'Belum Diputuskan',
         };
     }
 
