@@ -17,4 +17,7 @@ return [
     // Batas waktu layanan deposit: setiap langkah Owner (terbitkan rincian,
     // tanggapi keberatan, catat transfer) diharapkan selesai dalam N jam.
     'deposit_sla_hours' => (int) env('KOSAUDIT_DEPOSIT_SLA_HOURS', 24),
+    
+    // Tampilkan halaman UI kit (hanya baca) di luar environment local.
+    'show_ui_kit' => (bool) env('KOSAUDIT_SHOW_UI_KIT', false),
 ];

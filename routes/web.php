@@ -39,16 +39,24 @@ Route::post('/logout', [WorkspaceController::class, 'logout'])
 
 /*
 |--------------------------------------------------------------------------
-| Playground UI: hanya tersedia di environment local
+| Playground UI
 |--------------------------------------------------------------------------
+| Halaman lihat aktif di local, atau di server bila KOSAUDIT_SHOW_UI_KIT=true.
+| Tombol "Terapkan ke tokens.css" hanya bekerja di local karena menulis file.
 */
 // Tetap butuh login Owner: saat demo, laptop dapat diakses perangkat lain lewat Wi-Fi.
-if (app()->environment('local')) {
+if (app()->environment('local') || config('kosaudit.show_ui_kit')) {
     Route::middleware(['auth', 'role:owner'])->group(function () {
         Route::view('/dev/ui-kit', 'dev.ui-kit')->name('dev.ui-kit');
         Route::view('/dev/ui-kit/components', 'dev.components')->name('dev.components');
-        Route::post('/dev/ui-kit/apply', [ThemeTokenController::class, 'apply'])
-            ->name('dev.apply');
+
+        // Route tetap terdaftar agar route('dev.apply') di view tidak error,
+        // tetapi di luar local permintaan ditolak.
+        Route::post('/dev/ui-kit/apply', function (Request $request) {
+            abort_unless(app()->environment('local'), 403, 'Hanya tersedia di environment local.');
+
+            return app(ThemeTokenController::class)->apply($request);
+        })->name('dev.apply');
     });
 }
 
